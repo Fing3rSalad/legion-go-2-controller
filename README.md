@@ -4,6 +4,8 @@
 
 Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which physical gyro drives motion input, switch the virtual controller, and remap the two buttons on the left controller.
 
+<img src="docs/quick-access-menu.png" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller, gyroscope and button settings" width="360">
+
 ## Install
 
 1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
