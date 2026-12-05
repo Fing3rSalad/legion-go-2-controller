@@ -1,0 +1,274 @@
+import { useEffect, useState } from "react";
+
+type Locale = "en" | "fr" | "de" | "es";
+type Translations = readonly [english: string, french: string, german: string, spanish: string];
+const index = { en: 0, fr: 1, de: 2, es: 3 } as const;
+
+const catalog = {
+  default: ["Default", "Défaut", "Standard", "Predeterminado"],
+  buttonDefault: ["Default", "Par défaut", "Standard", "Predeterminado"],
+  right: ["Right", "Droite", "Rechts", "Derecho"],
+  left: ["Left", "Gauche", "Links", "Izquierdo"],
+  both: ["Both", "Les deux", "Beide", "Ambos"],
+  insert: ["Insert", "Inser", "Einfg", "Insertar"],
+  end: ["End", "Fin (End)", "Ende", "Fin"],
+  escape: ["Esc", "Échap", "Esc", "Esc"],
+  tab: ["Tab", "Tab", "Tab", "Tab"],
+  virtualController: ["Virtual controller", "Manette virtuelle", "Virtueller Controller", "Mando virtual"],
+  defaultController: ["Default controller", "Manette par défaut", "Standard-Controller", "Mando predeterminado"],
+  activeController: ["Active controller", "Manette active", "Aktiver Controller", "Mando activo"],
+  controllerApplying: ["Changing controller…", "Application de la manette…", "Controller wird gewechselt …", "Cambiando de mando…"],
+  controllerMissing: ["Controller not detected", "Manette non détectée", "Controller nicht erkannt", "No se detecta el mando"],
+  detecting: ["Detecting…", "Détection…", "Suche läuft …", "Detectando…"],
+  chooseSteamDeck: ["Select Steam Deck", "Choisir Steam Deck", "Steam Deck auswählen", "Elegir Steam Deck"],
+  oguiChecking: ["Checking the OGUI extension…", "Détection de l’extension OGUI…", "OGUI-Erweiterung wird gesucht …", "Buscando la extensión de OGUI…"],
+  oguiMissing: [
+    "Use OGUI to change controllers or install the extension to switch here.",
+    "Change de manette dans OGUI ou installe l’extension pour le faire ici.",
+    "Wechsle den Controller in OGUI oder installiere die Erweiterung, um ihn hier zu wechseln.",
+    "Cambia de mando en OGUI o instala la extensión para hacerlo aquí.",
+  ],
+  oguiUpdate: [
+    "An update is available for the OGUI extension.",
+    "Une mise à jour de l’extension OGUI est disponible.",
+    "Für die OGUI-Erweiterung ist ein Update verfügbar.",
+    "Hay una actualización disponible para la extensión de OGUI.",
+  ],
+  oguiWaiting: [
+    "Extension installed. Restart Steam to load it.",
+    "Extension installée. Relance Steam pour la charger.",
+    "Erweiterung installiert. Starte Steam neu, um sie zu laden.",
+    "Extensión instalada. Reinicia Steam para cargarla.",
+  ],
+  oguiUnavailable: [
+    "Extension status unavailable. You can change controllers in OGUI.",
+    "État de l’extension indisponible. Tu peux changer de manette dans OGUI.",
+    "Der Status der Erweiterung ist nicht verfügbar. Du kannst den Controller in OGUI wechseln.",
+    "No se puede consultar el estado de la extensión. Puedes cambiar de mando en OGUI.",
+  ],
+  installOgui: ["Install OGUI extension", "Installer l’extension OGUI", "OGUI-Erweiterung installieren", "Instalar la extensión de OGUI"],
+  updateOgui: ["Update OGUI extension", "Mettre à jour l’extension OGUI", "OGUI-Erweiterung aktualisieren", "Actualizar la extensión de OGUI"],
+  restartSteam: ["Restart Steam", "Relancer Steam", "Steam neu starten", "Reiniciar Steam"],
+  restartConfirm: [
+    "Steam and any open games will close. Steam will then return to Gaming Mode.",
+    "Steam et les jeux ouverts vont se fermer. Steam reviendra ensuite en mode Jeu.",
+    "Steam und laufende Spiele werden geschlossen. Danach startet Steam wieder im Spielmodus.",
+    "Steam y los juegos abiertos se cerrarán. Después, Steam volverá al modo Juego.",
+  ],
+  cancel: ["Cancel", "Annuler", "Abbrechen", "Cancelar"],
+  gyro: ["Gyroscope", "Gyroscope", "Gyroskop", "Giroscopio"],
+  gyroDefault: ["Restore default gyro", "Revenir au gyro par défaut", "Standard-Gyro wiederherstellen", "Restaurar el giroscopio predeterminado"],
+  relayRestart: ["Restart gyro relay", "Relancer le relais", "Gyro-Weiterleitung neu starten", "Reiniciar el relé del giroscopio"],
+  leftButtons: ["Left controller buttons", "Boutons du contrôleur gauche", "Tasten am linken Controller", "Botones del mando izquierdo"],
+  desktop: ["Desktop (upper)", "Desktop (haut)", "Desktop (oben)", "Desktop (superior)"],
+  page: ["Page (lower)", "Page (bas)", "Page (unten)", "Page (inferior)"],
+  pageHelp: [
+    "Opens OGUI by default. Guide + B still works.",
+    "Par défaut, ouvre OGUI. Guide + B reste disponible.",
+    "Öffnet standardmäßig OGUI. Guide + B bleibt verfügbar.",
+    "Abre OGUI de forma predeterminada. Guía + B sigue disponible.",
+  ],
+  applyingButtons: ["Applying button mappings…", "Application des affectations…", "Tastenbelegung wird angewendet …", "Aplicando las asignaciones…"],
+  calibration: ["Calibration", "Calibration", "Kalibrierung", "Calibración"],
+  recalibrate: ["Recalibrate", "Recalibrer", "Neu kalibrieren", "Volver a calibrar"],
+  calibrationHelp: [
+    "Set the controllers down. Wait 5 seconds, then keep them still for 3 seconds.",
+    "Pose les manettes. Attends 5 secondes, puis garde-les immobiles pendant 3 secondes.",
+    "Lege die Controller ab. Warte 5 Sekunden und halte sie dann 3 Sekunden lang still.",
+    "Apoya los mandos. Espera 5 segundos y, a continuación, mantenlos inmóviles durante 3 segundos.",
+  ],
+  autoResume: ["Resume at startup", "Reprise au démarrage", "Beim Start fortsetzen", "Reanudar al iniciar"],
+  autoHelp: [
+    "Restores the last gyro source when Decky starts. Controllers reconnect automatically during an active session.",
+    "Réapplique la dernière source gyro au lancement de Decky. Les manettes se reconnectent automatiquement pendant une session active.",
+    "Stellt beim Start von Decky die letzte Gyro-Quelle wieder her. Controller verbinden sich während einer aktiven Sitzung automatisch neu.",
+    "Restaura la última fuente del giroscopio al iniciar Decky. Los mandos se reconectan automáticamente durante una sesión activa.",
+  ],
+  applyingGyro: ["Changing gyro source…", "Application de la source…", "Gyro-Quelle wird gewechselt …", "Cambiando la fuente del giroscopio…"],
+  xboxUnavailable: [
+    "Xbox One Elite has no gyro. Your gyro selection is saved.",
+    "La manette Xbox One Elite n’a pas de gyro. Ton choix de source est conservé.",
+    "Xbox One Elite hat kein Gyroskop. Deine Auswahl der Gyro-Quelle bleibt gespeichert.",
+    "El mando Xbox One Elite no tiene giroscopio. Se conserva la fuente seleccionada.",
+  ],
+  inputConnecting: ["Connecting to InputPlumber…", "Connexion à InputPlumber…", "Verbindung zu InputPlumber …", "Conectando con InputPlumber…"],
+  requestFailed: [
+    "Decky could not complete the request.",
+    "Decky n’a pas pu terminer l’action.",
+    "Decky konnte die Aktion nicht abschließen.",
+    "Decky no pudo completar la acción.",
+  ],
+  nativeActive: ["Default gyro is active.", "Le gyro par défaut est actif.", "Der Standard-Gyro ist aktiv.", "El giroscopio predeterminado está activo."],
+  nativeRestored: ["Default gyro restored.", "Gyro par défaut rétabli.", "Standard-Gyro wiederhergestellt.", "Se ha restaurado el giroscopio predeterminado."],
+  chooseSource: [
+    "Gyro selection saved. Select a source to start the relay.",
+    "Choix du gyro mémorisé. Sélectionne une source pour lancer le relais.",
+    "Gyro-Auswahl gespeichert. Wähle eine Quelle, um die Weiterleitung zu starten.",
+    "Se ha guardado la selección. Elige una fuente para iniciar el relé.",
+  ],
+  rootRequired: [
+    "Decky needs root access for this plugin. Reinstall the plugin and restart Decky.",
+    "Decky a besoin des droits root pour ce plugin. Réinstalle le plugin puis redémarre Decky.",
+    "Decky benötigt für dieses Plugin Root-Rechte. Installiere das Plugin neu und starte Decky neu.",
+    "Decky necesita permisos de root para este complemento. Reinstala el complemento y reinicia Decky.",
+  ],
+  gyroPreparing: [
+    "Starting the gyro relay. Set the controllers down.",
+    "Préparation du relais. Pose les manettes.",
+    "Gyro-Weiterleitung wird gestartet. Lege die Controller ab.",
+    "Iniciando el relé del giroscopio. Apoya los mandos.",
+  ],
+  rightActive: ["Right gyro is active.", "Le gyro droit est actif.", "Rechter Gyro aktiv.", "El giroscopio derecho está activo."],
+  leftActive: ["Left gyro is active.", "Le gyro gauche est actif.", "Linker Gyro aktiv.", "El giroscopio izquierdo está activo."],
+  bothActive: ["Both gyros are active.", "Les deux gyros sont actifs.", "Beide Gyros sind aktiv.", "Ambos giroscopios están activos."],
+  calibrationWait: [
+    "Set the controllers down. Calibration starts in 5 seconds.",
+    "Pose les manettes. La calibration démarre dans 5 secondes.",
+    "Lege die Controller ab. Die Kalibrierung beginnt in 5 Sekunden.",
+    "Apoya los mandos. La calibración empezará en 5 segundos.",
+  ],
+  calibrationHold: [
+    "Keep the controllers still for 3 seconds.",
+    "Garde les manettes immobiles pendant 3 secondes.",
+    "Halte die Controller 3 Sekunden lang still.",
+    "Mantén los mandos inmóviles durante 3 segundos.",
+  ],
+  calibrationNeeded: [
+    "Calibrate the gyros before starting the relay.",
+    "Calibre les gyros avant de lancer le relais.",
+    "Kalibriere die Gyros, bevor du die Weiterleitung startest.",
+    "Calibra los giroscopios antes de iniciar el relé.",
+  ],
+  calibrationFailed: [
+    "Calibration failed. Set the controllers down and try again.",
+    "La calibration a échoué. Pose les manettes et réessaie.",
+    "Kalibrierung fehlgeschlagen. Lege die Controller ab und versuche es erneut.",
+    "La calibración ha fallado. Apoya los mandos y vuelve a intentarlo.",
+  ],
+  gyroReconnect: [
+    "Gyro disconnected. Waiting for the controller…",
+    "Source gyro interrompue. En attente de la manette…",
+    "Gyro getrennt. Warten auf den Controller …",
+    "Giroscopio desconectado. Esperando al mando…",
+  ],
+  relayRetry: [
+    "Gyro relay interrupted. Retrying in a few seconds…",
+    "Relais gyro interrompu. Nouvelle tentative dans quelques secondes…",
+    "Gyro-Weiterleitung unterbrochen. Neuer Versuch in wenigen Sekunden …",
+    "Relé del giroscopio interrumpido. Se volverá a intentar en unos segundos…",
+  ],
+  filterFailed: [
+    "InputPlumber did not confirm the gyro filter.",
+    "InputPlumber n’a pas confirmé le filtrage du gyro.",
+    "InputPlumber hat den Gyro-Filter nicht bestätigt.",
+    "InputPlumber no ha confirmado el filtro del giroscopio.",
+  ],
+  restoreFailed: [
+    "Could not restore the default input profile. See the Decky log for details.",
+    "Impossible de rétablir le profil d’entrée par défaut. Consulte le journal Decky pour les détails.",
+    "Das Standard-Eingabeprofil konnte nicht wiederhergestellt werden. Details stehen im Decky-Protokoll.",
+    "No se pudo restaurar el perfil de entrada predeterminado. Consulta el registro de Decky.",
+  ],
+  relayFailed: [
+    "Gyro relay error. See the Decky log for details.",
+    "Erreur du relais gyro. Consulte le journal Decky pour les détails.",
+    "Fehler bei der Gyro-Weiterleitung. Details stehen im Decky-Protokoll.",
+    "Error del relé del giroscopio. Consulta el registro de Decky.",
+  ],
+  buttonsFailed: [
+    "Could not apply button mappings. See the Decky log for details.",
+    "Impossible d’appliquer les affectations. Consulte le journal Decky pour les détails.",
+    "Die Tastenbelegung konnte nicht angewendet werden. Details stehen im Decky-Protokoll.",
+    "No se pudieron aplicar las asignaciones. Consulta el registro de Decky.",
+  ],
+  installFailed: [
+    "Could not install the OGUI extension.",
+    "Impossible d’installer l’extension OGUI.",
+    "Die OGUI-Erweiterung konnte nicht installiert werden.",
+    "No se pudo instalar la extensión de OGUI.",
+  ],
+  restartRequested: ["Steam restart requested…", "Relance de Steam demandée…", "Steam-Neustart angefordert …", "Se ha solicitado reiniciar Steam…"],
+  restartFailed: ["Could not restart Steam.", "Impossible de relancer Steam.", "Steam konnte nicht neu gestartet werden.", "No se pudo reiniciar Steam."],
+  controllerSavedUnverified: [
+    "Selection saved in OGUI. Check the active controller.",
+    "Choix enregistré dans OGUI. Vérifie la manette active.",
+    "Auswahl in OGUI gespeichert. Prüfe den aktiven Controller.",
+    "Selección guardada en OGUI. Comprueba el mando activo.",
+  ],
+  controllerDeviceMissing: [
+    "Selection saved in OGUI. Legion Go 2 was not detected.",
+    "Choix enregistré dans OGUI. Legion Go 2 introuvable.",
+    "Auswahl in OGUI gespeichert. Legion Go 2 wurde nicht erkannt.",
+    "Selección guardada en OGUI. No se detecta la Legion Go 2.",
+  ],
+  controllerGameOverride: [
+    "Default saved. This game uses its own controller profile.",
+    "Choix par défaut enregistré. Ce jeu utilise son propre profil de manette.",
+    "Standard gespeichert. Dieses Spiel verwendet ein eigenes Controller-Profil.",
+    "Valor predeterminado guardado. Este juego usa su propio perfil de mando.",
+  ],
+  controllerSaveFailed: [
+    "OGUI could not save the controller selection.",
+    "OGUI n’a pas pu enregistrer le choix de manette.",
+    "OGUI konnte die Controller-Auswahl nicht speichern.",
+    "OGUI no pudo guardar la selección de mando.",
+  ],
+  controllerUnconfirmed: [
+    "OGUI did not confirm the controller change.",
+    "OGUI n’a pas confirmé le changement de manette.",
+    "OGUI hat den Controller-Wechsel nicht bestätigt.",
+    "OGUI no confirmó el cambio de mando.",
+  ],
+  beta: ["beta", "bêta", "Beta", "beta"],
+} satisfies Record<string, Translations>;
+
+export type MessageKey = keyof typeof catalog;
+
+export function detectLocale(value: unknown): Locale {
+  const language = typeof value === "string" ? value.trim().toLowerCase().split(/[-_]/, 1)[0] : "";
+  switch (language) {
+    case "french": case "fr": return "fr";
+    case "german": case "de": return "de";
+    case "spanish": case "latam": case "es": return "es";
+    default: return "en";
+  }
+}
+
+let lastLocale: Locale = "en";
+
+export function useTranslation() {
+  const [locale, setLocale] = useState(lastLocale);
+  useEffect(() => {
+    const settings = typeof SteamClient === "undefined" ? undefined : SteamClient.Settings;
+    let alive = true;
+    let request = 0;
+    const refresh = async () => {
+      const current = ++request;
+      const detected = await Promise.resolve()
+        .then(() => settings?.GetCurrentLanguage?.())
+        .then(detectLocale, () => "en" as const);
+      if (alive && current === request) {
+        lastLocale = detected;
+        setLocale(detected);
+      }
+    };
+    void refresh();
+    let subscription: ReturnType<NonNullable<typeof settings>["RegisterForSettingsChanges"]> | undefined;
+    try {
+      subscription = settings?.RegisterForSettingsChanges?.(() => void refresh());
+    } catch (error) {
+      console.warn("Legion Go 2 Controller:", error);
+    }
+    return () => {
+      alive = false;
+      subscription?.unregister();
+    };
+  }, []);
+
+  const t = (key: MessageKey) => catalog[key][index[locale]];
+  const statusText = (key?: string) => {
+    if (!key) return "";
+    return t(Object.prototype.hasOwnProperty.call(catalog, key) ? key as MessageKey : "requestFailed");
+  };
+  return { t, statusText };
+}
