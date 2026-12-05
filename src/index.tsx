@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useTranslation } from "./i18n";
 import type { MessageKey } from "./i18n";
+import { RgbSection } from "./rgb";
 
 type Mode = "native" | "left" | "right" | "both";
 type Button = "desktop" | "page";
@@ -234,7 +235,7 @@ function Content() {
       <PanelSectionRow>
         <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
           value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
-          notchLabels={gyroNotches} disabled={busy || xbox || !status}
+          notchLabels={gyroNotches} disabled={busy || xbox || !status} bottomSeparator="none"
           onChange={value => {
             const option = modes[value];
             if (option && !busy && !xbox) {
@@ -243,11 +244,19 @@ function Content() {
           }}
         />
       </PanelSectionRow>
-      <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="none"/></PanelSectionRow>
+      <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>
       {xbox && gyroMode !== "native" &&
         <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(()=>setMode("native"))}>{t("gyroDefault")}</ButtonItem></PanelSectionRow>}
       {status && !xbox && status.mode !== "native" && ["stopped", "error"].includes(status.state) &&
         <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(()=>setMode(status.mode))}>{t("relayRestart")}</ButtonItem></PanelSectionRow>}
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={busy || xbox || status?.mode==="native" || !status} description={t("calibrationHelp")} onClick={()=>invoke(calibrate)}>
+          {t("recalibrate")}
+        </ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ToggleField label={t("autoResume")} checked={status?.auto ?? false} disabled={busy || !status} onChange={(v)=>invoke(()=>setAuto(v))}/>
+      </PanelSectionRow>
     </PanelSection>
     <PanelSection title={t("leftButtons")}>
       <PanelSectionRow>
@@ -264,19 +273,7 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
-    <PanelSection title={t("calibration")}>
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy || xbox || status?.mode==="native" || !status} description={t("calibrationHelp")} onClick={()=>invoke(calibrate)}>
-          {t("recalibrate")}
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ToggleField label={t("autoResume")} description={t("autoHelp")} checked={status?.auto ?? false} disabled={busy || !status} onChange={(v)=>invoke(()=>setAuto(v))}/>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field description={`v0.4.17 ${t("beta")}`} focusable={false} bottomSeparator="none"/>
-      </PanelSectionRow>
-    </PanelSection>
+    <RgbSection t={t} version="v0.5.0"/>
   </div>;
 }
 
