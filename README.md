@@ -6,6 +6,13 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which phy
 
 <img src="docs/quick-access-menu.png" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller, gyroscope and button settings" width="360">
 
+## Requirements
+
+- Lenovo Legion Go 2 running **Bazzite** with **Decky Loader** and Bazzite’s **InputPlumber** setup.
+- **OpenGamepadUI (OGUI)** for virtual controller switching. Install the plugin’s optional OGUI extension to switch controllers from Decky.
+
+The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and other distributions are unsupported, and some features may be unavailable on them.
+
 ## Install
 
 1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
