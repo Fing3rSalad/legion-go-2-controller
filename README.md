@@ -2,7 +2,7 @@
 
 [Français](README.fr.md)
 
-Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which physical gyro drives motion input, switch the virtual controller, and remap the two buttons on the left controller.
+Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which physical gyro drives motion input, switch the virtual controller, remap the two buttons on the left controller, and adjust the joystick ring lighting.
 
 <img src="docs/quick-access-menu.png" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller, gyroscope and button settings" width="360">
 
@@ -22,11 +22,14 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
 
+If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings and calibration.
+
 ## Controls
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Default, Right, Left and Both. Default uses native motion input. The relay modes output two independent axes and recover when the controllers reconnect. In Roboquest with Steam Input, **Yaw + Roll** gave natural aiming in testing.
 - **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
+- **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 
 Uninstalling the Decky plugin removes its OGUI extension. OGUI keeps the last virtual controller setting.
 
@@ -45,3 +48,5 @@ python3 package_release.py
 ```
 
 The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion). This project is distributed under the [MIT License](LICENSE).
+
+Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).

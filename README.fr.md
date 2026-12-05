@@ -30,7 +30,13 @@ Les préférences et la calibration sont conservées. Après une déconnexion en
 
 Les menus Desktop (haut) et Page (bas) proposent F1 à F12, Inser, Fin, Échap, Tab et Par défaut. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir les actions d’origine, sélectionner Par défaut pour chaque bouton.
 Le plugin nécessite les droits root (flag Decky root) pour accéder au périphérique HID en lecture et au bus système.
-Il ne change ni les pilotes, ni le firmware, ni sysfs, ni les services système. Ne pas exécuter en parallèle avec une autre instance du relais.
+Le plugin applique les réglages à l’exécution sans modifier les pilotes, le firmware ni les services système. Éviter de lancer une autre instance du relais en parallèle.
+
+## RGB des joysticks
+
+La section propose les effets Statique, Pulsation, Chromatique et Arc-en-ciel. Elle partage l’effet, la luminosité et, selon l’effet, la couleur et la vitesse avec le menu **Personnalisation** de Steam lorsque son gestionnaire LED est disponible. Le plugin utilise le pilote `hid-lenovo-go` pour rétablir la luminosité précédente si elle retombe à zéro au réveil.
+
+La détection de sortie de veille est adaptée de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), qui crédite [HueSync](https://github.com/honjow/HueSync) pour son implémentation RGB. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) et [LICENSE.HUESYNC](LICENSE.HUESYNC).
 
 ## Choix de la manette virtuelle
 

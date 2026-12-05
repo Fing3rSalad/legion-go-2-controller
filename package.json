@@ -1,6 +1,6 @@
 {
   "name": "legion-go-2-controller",
-  "version": "0.4.17",
+  "version": "0.5.0",
   "description": "Controller, gyro and button configuration for Legion Go 2 on Bazzite",
   "repository": "https://github.com/Fing3rSalad/legion-go-2-controller",
   "type": "module",

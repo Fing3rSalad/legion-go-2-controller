@@ -18,6 +18,7 @@ def _load_sibling(name):
 targets = _load_sibling("targets")
 button_keys = _load_sibling("button_keys")
 ogui_bridge = _load_sibling("ogui_bridge")
+joystick_rgb = _load_sibling("joystick_rgb")
 
 MODES = {"native", "left", "right", "both"}
 RELAY_ERROR_CODES = {"filterFailed", "calibrationNeeded"}
@@ -31,6 +32,7 @@ class Plugin:
         self.relay = Path(__file__).with_name("relay.py")
         self.mode, self.auto = "native", False
         self.buttons = {}
+        self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
         try:
             s = json.loads(self.pref.read_text())
             if not isinstance(s, dict):
@@ -67,6 +69,7 @@ class Plugin:
             decky.logger.warning("Mise à jour de l’extension OGUI : %s", error)
         await self._refresh_target()
         self.watch = asyncio.create_task(self._supervise())
+        self.rgb_watch = asyncio.create_task(self.rgb.watch())
 
     def _save(self):
         tmp = self.pref.with_suffix(".tmp")
@@ -86,6 +89,26 @@ class Plugin:
     async def get_status(self):
         await self._refresh_ogui()
         return self._result()
+
+    async def get_rgb_status(self):
+        return self.rgb.status()
+
+    async def track_rgb_settings(self):
+        return self.rgb.track()
+
+    async def set_rgb_settings(self, changes):
+        if self.closing or not isinstance(changes, dict):
+            return self.rgb.status(failed=True)
+        limits = {"hue": 300, "brightness": 100, "speed": 100}
+        for key, value in changes.items():
+            if key == "enabled" and type(value) is bool:
+                continue
+            if key == "effect" and value in joystick_rgb.RGB_EFFECTS:
+                continue
+            if key in limits and type(value) is int and 0 <= value <= limits[key]:
+                continue
+            return self.rgb.status(failed=True)
+        return self.rgb.change(changes)
 
     async def _ogui_call(self, action, *args):
         return await ogui_bridge.call(getattr(decky, "DECKY_USER", ""),
@@ -414,6 +437,17 @@ class Plugin:
     async def _unload(self):
         self.closing = True
         self._terminate_relay()
+        rgb_watch = getattr(self, "rgb_watch", None)
+        if rgb_watch:
+            rgb_watch.cancel()
+            try:
+                await rgb_watch
+            except asyncio.CancelledError:
+                pass
+        try:
+            self.rgb.restore()
+        except OSError as error:
+            decky.logger.warning("Restauration des anneaux RGB : %s", error)
         try:
             ogui_bridge.schedule_removal(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
         except Exception as error:

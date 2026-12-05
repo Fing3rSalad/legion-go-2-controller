@@ -13,7 +13,10 @@ ROOT = Path(__file__).resolve().parent
 PLUGIN_FOLDER = "LegionGo2GyroSelector"
 SOURCES = (
     "LICENSE",
+    "LICENSE.HUESYNC",
+    "LICENSE.LEGIONGO2COMPANION",
     "button_keys.py",
+    "joystick_rgb.py",
     "main.py",
     "ogui_bridge.py",
     "package-lock.json",
@@ -24,6 +27,8 @@ SOURCES = (
     "rollup.config.js",
     "src/i18n.ts",
     "src/index.tsx",
+    "src/rgb.tsx",
+    "src/steam-rgb.ts",
     "targets.py",
     "tsconfig.json",
 )
