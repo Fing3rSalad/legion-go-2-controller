@@ -6,7 +6,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which phy
 
 ## Install
 
-1. Download `LegionGo2Controller-v0.4.15.zip` from [the v0.4.15 release](../../releases/tag/v0.4.15).
+1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
 2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
 3. Open **Legion Go 2 Controller**. Select **Right**, **Left**, or **Both** and leave the controllers still for the first calibration.
 4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.

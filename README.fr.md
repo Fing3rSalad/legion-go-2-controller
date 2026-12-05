@@ -1,4 +1,4 @@
-# Legion Go 2 Controller — v0.4.15 bêta
+# Legion Go 2 Controller
 
 Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, avec InputPlumber 0.84 et les cibles Steam Deck Controller (deck-uhid) ou DualSense Edge (ds5-edge). Le relais a été testé avec les deux, y compris sans Steam Input en mode DualSense Edge. Non destiné à la Legion Go 1 ni à HHD.
 

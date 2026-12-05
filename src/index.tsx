@@ -74,11 +74,17 @@ function ControllerTitle() {
     if (!header || !titleClass) return;
 
     const addedClass = !header.classList.contains(titleClass);
-    if (addedClass) header.classList.add(titleClass);
+    const ensureTitleClass = () => {
+      if (!header.classList.contains(titleClass)) header.classList.add(titleClass);
+    };
+    ensureTitleClass();
 
     // Keep the title of a focused setting clear of the sticky header.
     const scroller = header.parentElement;
     const window = header.ownerDocument.defaultView;
+    // Steam can rewrite the header's class after resume without remounting this title.
+    const classObserver = window?.MutationObserver ? new window.MutationObserver(ensureTitleClass) : undefined;
+    classObserver?.observe(header, {attributes: true, attributeFilter: ["class"]});
     const scrollerStyle = scroller && window?.getComputedStyle(scroller);
     const scrollable = scrollerStyle?.overflowY === "auto" || scrollerStyle?.overflowY === "scroll";
     const previousPadding = scroller?.style.scrollPaddingTop;
@@ -92,6 +98,7 @@ function ControllerTitle() {
     const observer = scrollable && window?.ResizeObserver ? new window.ResizeObserver(updatePadding) : undefined;
     observer?.observe(header);
     return () => {
+      classObserver?.disconnect();
       observer?.disconnect();
       if (scroller && scrollable) scroller.style.scrollPaddingTop = previousPadding ?? "";
       if (addedClass) header.classList.remove(titleClass);
@@ -267,7 +274,7 @@ function Content() {
         <ToggleField label={t("autoResume")} description={t("autoHelp")} checked={status?.auto ?? false} disabled={busy || !status} onChange={(v)=>invoke(()=>setAuto(v))}/>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={`v0.4.15 ${t("beta")}`} focusable={false} bottomSeparator="none"/>
+        <Field description={`v0.4.16 ${t("beta")}`} focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
   </div>;
