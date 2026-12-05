@@ -274,7 +274,7 @@ function Content() {
         <ToggleField label={t("autoResume")} description={t("autoHelp")} checked={status?.auto ?? false} disabled={busy || !status} onChange={(v)=>invoke(()=>setAuto(v))}/>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={`v0.4.16 ${t("beta")}`} focusable={false} bottomSeparator="none"/>
+        <Field description={`v0.4.17 ${t("beta")}`} focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
   </div>;
