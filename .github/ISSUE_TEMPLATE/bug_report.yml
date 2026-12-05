@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a problem with Legion Go 2 Controller
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Include the steps to reproduce it and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Setup
+      description: Include the plugin, Bazzite, InputPlumber and OpenGamepadUI versions if available.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Controller and game settings
+      description: For gyro issues, give the virtual controller, gyro source, attached or detached controllers, the game and its Steam Input setting.
+  - type: textarea
+    attributes:
+      label: Relevant Decky log excerpt
+      render: text
