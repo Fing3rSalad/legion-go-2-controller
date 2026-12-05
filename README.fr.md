@@ -4,6 +4,13 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, avec InputPlumber 0.
 
 L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
 
+## Prérequis
+
+- Lenovo Legion Go 2 sous **Bazzite**, avec **Decky Loader** et la configuration **InputPlumber** de Bazzite.
+- **OpenGamepadUI (OGUI)** pour changer de manette virtuelle. Installe l’extension OGUI facultative du plugin pour effectuer ce changement depuis Decky.
+
+Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les autres distributions ne sont pas pris en charge. Certaines fonctions peuvent y être indisponibles.
+
 ## Installation
 
 L’extension OpenGamepadUI facultative permet de choisir la manette virtuelle. Elle est retirée lors de la désinstallation de Legion Go 2 Controller dans Decky.
