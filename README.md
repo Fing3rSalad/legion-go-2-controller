@@ -22,8 +22,6 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
 
-If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings and calibration.
-
 ## Controls
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
