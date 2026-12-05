@@ -1,2 +1,40 @@
-# legion-go-2-controller
-Decky plugin for the Lenovo Legion Go 2 on Bazzite. Choose a gyro source, switch virtual controllers, and remap buttons.
+# Legion Go 2 Controller
+
+[Français](README.fr.md)
+
+Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which physical gyro drives motion input, switch the virtual controller, and remap the two buttons on the left controller.
+
+## Install
+
+1. Download `LegionGo2Controller-v0.4.15.zip` from [the v0.4.15 release](../../releases/tag/v0.4.15).
+2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
+3. Open **Legion Go 2 Controller**. Select **Right**, **Left**, or **Both** and leave the controllers still for the first calibration.
+4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
+
+The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
+
+If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings and calibration.
+
+## Controls
+
+- **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
+- **Gyroscope** offers Default, Right, Left and Both. Default uses native motion input. The relay modes output two independent axes and recover when the controllers reconnect. In Roboquest with Steam Input, **Yaw + Roll** gave natural aiming in testing.
+- **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
+
+Uninstalling the Decky plugin removes its OGUI extension. OGUI keeps the last virtual controller setting.
+
+## Compatibility and feedback
+
+Public beta tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. Gyro checks included Roboquest with Steam Input and Super Mario Odyssey without Steam Input. The plugin uses Decky’s root flag to read the Legion Go 2 controllers and configure the active InputPlumber profile.
+
+For a bug or suggestion, [open an issue](../../issues/new/choose). For a gyro bug, include the virtual controller, gyro source, whether the controllers were attached, and the Steam Input setting for the game.
+
+## Build
+
+```sh
+npm ci --legacy-peer-deps
+npm run build
+python3 package_release.py
+```
+
+The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion). This project is distributed under the [MIT License](LICENSE).

@@ -1,0 +1,217 @@
+"""Install and exchange requests with the optional OGUI plugin as the session user."""
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+
+PLUGIN_ID = "legion-gyro-ogui"
+TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
+PROTOCOL = 1
+EXTENSION_VERSION = "0.1.2"
+PREVIOUS_EXTENSION_SHA256 = {
+    "38ef790d9e67f6fc8609acbf0ed222e1a7c8f3ceaee51d0c7e56a30c97ee4c8c",
+    "3e779dbd6ee73d75bfed2cd7a68cb8668d389b3027211d5e30f427dc2864b7d6",
+}
+REQUEST_TTL = 5
+GAME_SESSION = "gamescope-session-plus@ogui-steam.service"
+
+
+def _session_user(username, user_home):
+    import pwd
+
+    user = pwd.getpwnam(username) if username else pwd.getpwuid(Path(user_home).stat().st_uid)
+    if user.pw_uid == 0:
+        raise RuntimeError("Decky n’a pas identifié le compte de la session de jeu.")
+    credentials = {}
+    if os.geteuid() == 0:
+        credentials = dict(user=user.pw_uid, group=user.pw_gid, extra_groups=[])
+    return dict(cwd="/", env={"HOME": user.pw_dir, "XDG_RUNTIME_DIR": f"/run/user/{user.pw_uid}"},
+                **credentials)
+
+
+def schedule_removal(username, user_home):
+    script = Path(__file__).resolve()
+    # Read the worker before Decky removes this directory. It only accesses user files.
+    subprocess.Popen(
+        ["/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"),
+         "remove_if_uninstalled", str(script.parent)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True, **_session_user(username, user_home),
+    )
+
+
+async def call(username, user_home, action, *args):
+    process = await asyncio.create_subprocess_exec(
+        "/usr/bin/python3", "-I", str(Path(__file__).resolve()), action, *args,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        **_session_user(username, user_home),
+    )
+    try:
+        output, error = await asyncio.wait_for(process.communicate(), timeout=8)
+    except (TimeoutError, asyncio.CancelledError):
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode:
+        if output:
+            raise RuntimeError(json.loads(output)["error"])
+        raise RuntimeError(error.decode(errors="replace").strip())
+    return json.loads(output)
+
+
+class Bridge:
+    def __init__(self, data_dir, runtime_dir, bundle):
+        self.plugins = data_dir / "opengamepadui" / "plugins"
+        self.archive = self.plugins / f"{PLUGIN_ID}.zip"
+        self.runtime = runtime_dir / PLUGIN_ID
+        self.bundle = bundle
+
+    def status(self):
+        if not self.archive.is_file():
+            return {"state": "missing", "preferred": ""}
+        # A previous installation can still be active while the new bundle awaits a reload.
+        if self.archive.read_bytes() != self.bundle.read_bytes():
+            return {"state": "update", "preferred": ""}
+        heartbeat = self._read("status")
+        tick = heartbeat.get("tick")
+        if (heartbeat.get("version") == PROTOCOL
+                and heartbeat.get("extension") == EXTENSION_VERSION
+                and isinstance(tick, (int, float)) and 0 <= time.time() - tick < 4
+                and isinstance(heartbeat.get("session"), str) and heartbeat["session"]):
+            return {"state": "ready", "preferred": heartbeat.get("preferred", "")}
+        return {"state": "waiting", "preferred": ""}
+
+    def install(self):
+        state = self.status()
+        if state["state"] not in {"missing", "update"}:
+            return state
+        self.archive.parent.mkdir(parents=True, exist_ok=True)
+        self._replace(self.archive, self.bundle.read_bytes())
+        return self.status()
+
+    def upgrade(self):
+        try:
+            previous_digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            return self.status()
+        if previous_digest in PREVIOUS_EXTENSION_SHA256:
+            self._replace(self.archive, self.bundle.read_bytes())
+        return self.status()
+
+    def restart_steam(self):
+        if self.status()["state"] != "waiting":
+            raise RuntimeError("La relance est disponible quand l’extension attend son chargement.")
+        steam_dir = Path.home() / ".steam"
+        try:
+            pid = int((steam_dir / "steam.pid").read_text())
+            session = Path(f"/proc/{pid}/cgroup").read_text()
+        except (OSError, ValueError):
+            raise RuntimeError("La session Steam avec OpenGamepadUI est introuvable.") from None
+        if not any(line.endswith("/" + GAME_SESSION) for line in session.splitlines()):
+            raise RuntimeError("La session Steam avec OpenGamepadUI est introuvable.")
+
+        # Use the same command forwarder as Bazzite's Steam launcher. After
+        # Steam exits, OGUI shuts down and the normal session relogin reloads it.
+        remote = steam_dir / "root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"
+        if not (steam_dir / "steam.pipe").is_fifo() or not os.access(remote, os.X_OK):
+            raise RuntimeError("La commande de relance de Steam est indisponible.")
+        try:
+            subprocess.run([str(remote), "-shutdown"], capture_output=True, check=True, timeout=4)
+        except (subprocess.SubprocessError, OSError):
+            raise RuntimeError("Steam n’a pas accepté la demande de fermeture.") from None
+        return {"requested": True}
+
+    def remove_if_uninstalled(self, decky_plugin_dir, *, wait=10, grace=15, interval=0.25):
+        """Decky can remove the directory temporarily when replacing a plugin."""
+        deadline = time.monotonic() + wait
+        missing_since = None
+        while True:
+            now = time.monotonic()
+            try:
+                decky_plugin_dir.stat()
+            except FileNotFoundError:
+                if missing_since is None:
+                    missing_since = now
+                if now - missing_since >= grace:
+                    break
+            else:
+                if missing_since is not None or now >= deadline:
+                    return
+            time.sleep(interval)
+
+        self.archive.unlink(missing_ok=True)
+        extracted = self.plugins / PLUGIN_ID
+        if extracted.is_symlink():
+            extracted.unlink()
+        elif extracted.is_dir():
+            shutil.rmtree(extracted)
+        for name in ("request.json", "reply.json", "status.json"):
+            (self.runtime / name).unlink(missing_ok=True)
+
+    def select(self, target):
+        if target not in TARGETS:
+            raise RuntimeError("Type de manette non pris en charge.")
+        if self.status()["state"] != "ready":
+            raise RuntimeError("L’extension OGUI n’est pas encore active.")
+        session = self._read("status").get("session")
+        request = {"version": PROTOCOL, "session": session, "id": uuid.uuid4().hex,
+                   "target": target, "until": time.time() + REQUEST_TTL}
+        self._replace(self.runtime / "request.json", json.dumps(request).encode())
+        try:
+            deadline = time.monotonic() + REQUEST_TTL
+            while time.monotonic() < deadline:
+                reply = self._read("reply")
+                if all(reply.get(key) == request[key] for key in ("version", "session", "id")):
+                    return reply
+                time.sleep(0.1)
+            raise RuntimeError("OGUI n’a pas confirmé le changement de manette.")
+        finally:
+            if self._read("request").get("id") == request["id"]:
+                (self.runtime / "request.json").unlink(missing_ok=True)
+
+    def _read(self, name):
+        try:
+            with (self.runtime / f"{name}.json").open("rb") as file:
+                value = json.loads(file.read(4096))
+            if isinstance(value, dict):
+                return value
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    @staticmethod
+    def _replace(path, content):
+        fd, scratch = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as file:
+                file.write(content)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(scratch, path)
+        finally:
+            Path(scratch).unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "remove_if_uninstalled":
+        bridge = Bridge(Path.home() / ".local/share", Path(os.environ["XDG_RUNTIME_DIR"]), None)
+        bridge.remove_if_uninstalled(Path(sys.argv[2]))
+        sys.exit()
+    bridge = Bridge(Path.home() / ".local/share", Path(os.environ["XDG_RUNTIME_DIR"]),
+                    Path(__file__).with_name(f"{PLUGIN_ID}.zip"))
+    actions = {"status": bridge.status, "install": bridge.install, "select": bridge.select,
+               "upgrade": bridge.upgrade, "restart_steam": bridge.restart_steam}
+    try:
+        print(json.dumps(actions[sys.argv[1]](*sys.argv[2:])))
+    except (OSError, RuntimeError) as error:
+        print(json.dumps({"error": str(error)}))
+        sys.exit(1)

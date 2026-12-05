@@ -1,0 +1,18 @@
+{
+  "name": "Legion Go 2 Controller",
+  "author": "ChatGPT",
+  "flags": [
+    "root"
+  ],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "Legion Go 2",
+      "Bazzite",
+      "gyro",
+      "root"
+    ],
+    "description": "Configure the Legion Go 2 virtual controller, gyro and buttons on Bazzite.",
+    "image": ""
+  }
+}
