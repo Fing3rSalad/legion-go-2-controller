@@ -10,6 +10,7 @@ type RgbStatus = {available: boolean; failed: boolean; steamSupported?: boolean}
 const readDriver = callable<[], RgbStatus>("get_rgb_status");
 const setDriver = callable<[RgbChanges], RgbStatus>("set_rgb_settings");
 const trackDriver = callable<[], RgbStatus>("track_rgb_settings");
+const trackSteamBrightness = callable<[boolean, number], void>("track_steam_rgb_brightness");
 const effectLabels: Record<RgbEffect, MessageKey> = {
   monocolor: "rgbStatic", breathe: "rgbBreathing", chroma: "rgbChroma", rainbow: "rgbRainbow",
 };
@@ -23,6 +24,27 @@ const hueStyle = hueTrack && `
     background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f);
   }
 `;
+
+export function watchSteamRgb() {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout>;
+  const sample = async () => {
+    try {
+      const target = await findSteamRings();
+      const ring = target?.ring;
+      if (active && ring?.supports_brightness && typeof ring.enabled === "boolean"
+          && typeof ring.brightness === "number" && ring.brightness >= 0 && ring.brightness <= 1) {
+        await trackSteamBrightness(ring.enabled, Math.round(ring.brightness * 100));
+      }
+    } catch {
+      // The service and Decky backend can become available independently during startup.
+    } finally {
+      if (active) timer = setTimeout(sample, 2000);
+    }
+  };
+  void sample();
+  return () => {active = false; clearTimeout(timer);};
+}
 
 async function readRgb(): Promise<RgbStatus> {
   const driver = await readDriver();

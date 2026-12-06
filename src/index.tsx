@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useTranslation } from "./i18n";
 import type { MessageKey } from "./i18n";
-import { RgbSection } from "./rgb";
+import { RgbSection, watchSteamRgb } from "./rgb";
 
 type Mode = "native" | "left" | "right" | "both";
 type Button = "desktop" | "page";
@@ -273,7 +273,7 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
-    <RgbSection t={t} version="v0.5.0"/>
+    <RgbSection t={t} version="v0.5.2"/>
   </div>;
 }
 
@@ -282,4 +282,5 @@ export default definePlugin(() => ({
   titleView: <ControllerTitle/>,
   content: <Content/>,
   icon: <LegionGoIcon/>,
+  onDismount: watchSteamRgb(),
 }));
