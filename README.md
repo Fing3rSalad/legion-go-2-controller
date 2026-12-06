@@ -31,6 +31,7 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Default, Right, Left and Both. Default uses native motion input. The relay modes output two independent axes and recover when the controllers reconnect. In Roboquest with Steam Input, **Yaw + Roll** gave natural aiming in testing.
+- **Test gyroscopes** is available through **Gyroscope → Test**. The 3D preview follows the selected gyro source when the controllers are detached. The three bars show the motion sent by the plugin relay to the virtual controller.
 - **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 
@@ -38,7 +39,7 @@ Uninstalling the Decky plugin removes its OGUI extension. OGUI keeps the last vi
 
 ## Compatibility and feedback
 
-Public beta tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. Gyro checks included Roboquest with Steam Input and Super Mario Odyssey without Steam Input. The plugin uses Decky’s root flag to read the Legion Go 2 controllers and configure the active InputPlumber profile.
+Tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. Gyro checks included Roboquest with Steam Input and Super Mario Odyssey without Steam Input. The plugin uses Decky’s root flag to read the Legion Go 2 controllers and configure the active InputPlumber profile.
 
 For a bug or suggestion, [open an issue](../../issues/new/choose). For a gyro bug, include the virtual controller, gyro source, whether the controllers were attached, and the Steam Input setting for the game.
 

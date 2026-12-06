@@ -22,7 +22,7 @@ Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom d
 3. Choisir Install Plugin from ZIP puis sélectionner l'archive entière (ne pas décompresser).
 4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Défaut, Droite, Gauche et Les deux.
 5. Pour la première calibration, poser les deux contrôleurs : 5 secondes de préparation, 3 secondes de mesure.
-6. Attendre que le gyro sélectionné soit actif avant le test. Le réglage Défaut restaure le routage d’origine.
+6. Dans **Gyroscope**, choisir **Tester** pour ouvrir l’aperçu 3D. Quand les manettes sont détachées, l’animation suit la source sélectionnée. Les trois barres affichent les valeurs envoyées par le relais à la manette virtuelle. Le réglage Défaut restaure le routage d’origine.
 
 Les préférences et la calibration sont conservées. Après une déconnexion en cours de jeu, le relais attend le retour du périphérique puis reprend avec la calibration enregistrée. Si OpenGamepadUI recharge son profil, le relais réapplique les règles IMU à ce profil. La reprise au démarrage de Decky est désactivée par défaut.
 
@@ -56,7 +56,7 @@ Le profil d’origine est journalisé dans `/run` et restauré à l’arrêt. Si
 
 Le plugin ne remplace pas un profil Steam Input, et il nécessite une cible virtuelle exposant le gyro. En mode Bureau, si InputPlumber a sélectionné une cible Xbox à la place du contrôleur Steam Deck, restaurer deck-uhid d'abord. Tester avec Steam Input pour deck-uhid, ou sans Steam Input pour la DualSense Edge. Le serveur DSU n'est pas nécessaire; si un service DSU tourne indépendamment, ce plugin n'est pas prévu pour modifier ses données.
 
-Le prototype du routage par profil a conservé l’isolation du gyro droit dans Roboquest avec Steam Input après deux reconnexions et une sortie de veille. Le test de cette version depuis l’interface Decky reste à faire.
+L’isolation du gyro droit a été vérifiée dans Roboquest avec Steam Input et dans Super Mario Odyssey sans Steam Input, y compris après reconnexion des manettes et sortie de veille.
 
 ## Construction
 

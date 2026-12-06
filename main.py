@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import time
 from pathlib import Path
 
 import decky
@@ -29,6 +30,10 @@ class Plugin:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.pref = self.dir / "gyro-selector.json"
         self.bias = self.dir / "gyro-bias.json"
+        self.gyro_reader = None
+        self.gyro_test_lock = asyncio.Lock()
+        self.gyro_test_frame = None
+        self.gyro_test_heartbeat = 0
         self.relay = Path(__file__).with_name("relay.py")
         self.mode, self.auto = "native", False
         self.buttons = {}
@@ -89,6 +94,29 @@ class Plugin:
     async def get_status(self):
         await self._refresh_ogui()
         return self._result()
+
+    async def get_gyro_test(self):
+        if self.closing:
+            return None
+        async with self.gyro_test_lock:
+            proc = self.proc
+            now = time.monotonic()
+            if proc and proc.returncode is None and proc.stdin and self.worker_mode != "native":
+                if now >= self.gyro_test_heartbeat:
+                    self.gyro_test_heartbeat = now + .25
+                    try:
+                        proc.stdin.write(b"1")
+                        await proc.stdin.drain()
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                frame = self.gyro_test_frame
+                if frame and self.status == "active" and now - frame["time"] < .25:
+                    return frame
+                if self.status == "active":
+                    return None
+            if self.gyro_reader is None:
+                self.gyro_reader = _load_sibling("relay").GyroReader(self.bias)
+            return await asyncio.to_thread(self.gyro_reader.sample)
 
     async def get_rgb_status(self):
         return self.rgb.status()
@@ -210,6 +238,8 @@ class Plugin:
             raise RuntimeError("Decky doit exécuter ce plugin avec les droits root.")
         args = ["/usr/bin/python3","-u",str(self.relay),source,"--seconds","0","--orientation","auto",
                 "--routing","profile","--decky-parent",str(os.getpid()),"--bias-file",str(self.bias)]
+        if source != "native":
+            args.append("--gyro-monitor")
         for button, key in self.buttons.items():
             args.extend((f"--{button}-key", key))
         if recalibrate:
@@ -222,8 +252,11 @@ class Plugin:
         else:
             self.status = "starting"
             self.message = "gyroPreparing"
-        proc = await asyncio.create_subprocess_exec(*args,stdout=asyncio.subprocess.PIPE,
+        proc = await asyncio.create_subprocess_exec(*args,stdin=asyncio.subprocess.PIPE if source != "native" else None,
+                                                       stdout=asyncio.subprocess.PIPE,
                                                        stderr=asyncio.subprocess.STDOUT)
+        self.gyro_test_frame = None
+        self.gyro_test_heartbeat = 0
         self.proc = proc
         self.worker_mode = source
         self.reader = asyncio.create_task(self._read(proc, source))
@@ -235,6 +268,10 @@ class Plugin:
             if not line:
                 break
             msg = line.decode(errors="replace").strip()
+            if msg.startswith("GYRO_TEST "):
+                if self.proc is proc:
+                    self.gyro_test_frame = json.loads(msg.removeprefix("GYRO_TEST "))
+                continue
             decky.logger.info(msg)
             if self.proc is not proc or self.status == "stopping":
                 continue

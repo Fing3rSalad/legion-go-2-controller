@@ -25,6 +25,7 @@ SOURCES = (
     "profile_route.py",
     "relay.py",
     "rollup.config.js",
+    "src/gyro-test.tsx",
     "src/i18n.ts",
     "src/index.tsx",
     "src/rgb.tsx",

@@ -23,9 +23,6 @@ import time
 import threading
 from pathlib import Path
 
-from button_keys import KEYS
-
-
 class RelayError(RuntimeError):
     def __init__(self, ui_status, detail):
         super().__init__(detail)
@@ -93,7 +90,7 @@ def owner():
     return busctl("call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
                   "org.freedesktop.DBus", "GetNameOwner", "s", SERVICE)
 
-def discover():
+def discover(require_motion_target=True):
     paths = [p for p in busctl("tree", SERVICE, "--list").splitlines()
              if re.fullmatch(r"/org/shadowblip/InputPlumber/CompositeDevice\d+", p.strip())]
     candidates = []
@@ -101,9 +98,10 @@ def discover():
         path = path.strip()
         if shlex.split(prop(path, "Name"))[-1] != "Lenovo Legion Go 2":
             continue
-        caps = set(shlex.split(prop(path, "TargetCapabilities"))[2:])
-        if not {"Gyroscope:Center", "Accelerometer:Center"} <= caps:
-            raise RuntimeError("Cible incompatible. Sélectionne deck-uhid dans OGUI.")
+        if require_motion_target:
+            caps = set(shlex.split(prop(path, "TargetCapabilities"))[2:])
+            if not {"Gyroscope:Center", "Accelerometer:Center"} <= caps:
+                raise RuntimeError("Cible incompatible. Sélectionne deck-uhid dans OGUI.")
         for source, events in parse_map(prop(path, "FilterableEvents")).items():
             if IMU <= set(events) and re.fullmatch(r"hidraw://hidraw\d+", source):
                 name = source.split("//")[1]
@@ -350,6 +348,56 @@ def motion(side, g, a, bias, gain=1.0):
     accel = (-x*scale, -z*scale, (-y if side=="left" else y)*scale)
     return gyro, accel
 
+def gyro_frame(packet, biases, now, output=None):
+    sensors = {
+        side: {"rate": motion(side, *packet[side], biases[side])[0],
+               "attachment": packet["attachment"][side]}
+        for side in SIDES
+    }
+    return {"time": now, "sensors": sensors, "output": output}
+
+
+class GyroReader:
+    """Read-only access when Decky is not running the motion relay."""
+
+    def __init__(self, bias_file):
+        self.bias_file = bias_file
+        self.device = None
+        self.next_discovery = 0
+        self.last_packet = 0
+        self.biases = dict.fromkeys(SIDES, (0, 0, 0))
+
+    def sample(self):
+        try:
+            if self.device is None:
+                now = time.monotonic()
+                if now < self.next_discovery:
+                    return None
+                self.next_discovery = now + 1
+                _, _, self.device = discover(require_motion_target=False)
+                self.last_packet = now
+                self.biases = dict.fromkeys(SIDES, (0, 0, 0))
+                try:
+                    biases = json.loads(self.bias_file.read_text())
+                    if calibration_valid(biases):
+                        self.biases = biases
+                except (OSError, ValueError):
+                    pass
+            fd = os.open(self.device, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            try:
+                packet = read_latest(fd, wait=.04)
+            finally:
+                os.close(fd)
+            if packet:
+                self.last_packet = time.monotonic()
+                return gyro_frame(packet, self.biases, self.last_packet)
+            if time.monotonic() - self.last_packet > .5:
+                self.device = None
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, IndexError):
+            self.device = None
+        return None
+
+
 class Watchdog:
     """Vérification en arrière-plan, sans bloquer le flux gyro."""
     def __init__(self, path, original_owner, active):
@@ -416,6 +464,8 @@ def run_buttons_only(profile_route, buttons, seconds):
 
 
 def main():
+    from button_keys import KEYS
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=["native", "left", "right", "both"])
     parser.add_argument("--routing", choices=["filter", "profile"], default="filter")
@@ -427,6 +477,7 @@ def main():
     parser.add_argument("--bias-file", type=Path)
     parser.add_argument("--recalibrate", action="store_true")
     parser.add_argument("--diagnostic", action="store_true", help="Statistiques du flux toutes les 10 secondes")
+    parser.add_argument("--gyro-monitor", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--cached-only", action="store_true")
     parser.add_argument("--orientation", choices=["original","auto","portable","detached"], default="original",
                         help="Orientation expérimentale; auto détecte l'attachement par poignée")
@@ -533,6 +584,10 @@ def main():
         lost_at = None
         profile_retry_until = None
         started = routing is None
+        monitor_until = next_monitor = start
+        monitor = args.gyro_monitor
+        if monitor:
+            os.set_blocking(sys.stdin.fileno(), False)
         if started:
             print(f"ACTIVE {args.source} : {device} (Ctrl+C pour restaurer).", flush=True)
         while not STOP and (not args.seconds or time.monotonic() - start < args.seconds):
@@ -599,6 +654,15 @@ def main():
             a = tuple(max(-19.60,min(19.60, sum(v)/len(v))) for v in zip(*accel))
             sd.send(path, "Gyroscope:Center", g)
             sd.send(path, "Accelerometer:Center", a)
+            if monitor and now >= next_monitor:
+                next_monitor = now + .05
+                command = os.read(sys.stdin.fileno(), 4096) if select.select([sys.stdin], [], [], 0)[0] else None
+                if command:
+                    monitor_until = now + 1
+                elif command == b"":
+                    monitor = False
+                if now < monitor_until:
+                    print("GYRO_TEST " + json.dumps(gyro_frame(p, biases, now, g)), flush=True)
             if not started or lost_at is not None:
                 started = True
                 lost_at = None
