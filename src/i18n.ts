@@ -16,7 +16,6 @@ const catalog = {
   tab: ["Tab", "Tab", "Tab", "Tab"],
   virtualController: ["Virtual controller", "Manette virtuelle", "Virtueller Controller", "Mando virtual"],
   defaultController: ["Default controller", "Manette par défaut", "Standard-Controller", "Mando predeterminado"],
-  activeController: ["Active controller", "Manette active", "Aktiver Controller", "Mando activo"],
   controllerApplying: ["Changing controller…", "Application de la manette…", "Controller wird gewechselt …", "Cambiando de mando…"],
   controllerMissing: ["Controller not detected", "Manette non détectée", "Controller nicht erkannt", "No se detecta el mando"],
   detecting: ["Detecting…", "Détection…", "Suche läuft …", "Detectando…"],
@@ -81,6 +80,27 @@ const catalog = {
   rgbSpeed: ["Speed", "Vitesse", "Geschwindigkeit", "Velocidad"],
   rgbUnavailable: ["Joystick lighting is unavailable.", "L’éclairage des joysticks est indisponible.", "Die Stick-Beleuchtung ist nicht verfügbar.", "La iluminación de los joysticks no está disponible."],
   recalibrate: ["Recalibrate", "Recalibrer", "Neu kalibrieren", "Volver a calibrar"],
+  gyroTest: ["Test gyroscopes", "Tester les gyroscopes", "Gyroskope testen", "Probar giroscopios"],
+  gyroTestButton: ["Test", "Tester", "Testen", "Probar"],
+  gyroTestRecenter: ["Recenter preview", "Recentrer l’aperçu", "Vorschau zentrieren", "Centrar la vista previa"],
+  gyroTestPhysical: ["Physical sensors", "Capteurs physiques", "Physische Sensoren", "Sensores físicos"],
+  gyroTestOutput: ["Sent to the virtual controller", "Envoyé à la manette virtuelle", "An den virtuellen Controller gesendet", "Enviado al mando virtual"],
+  gyroTestHint: [
+    "Move the controllers to see their relative rotation.",
+    "Bouge les manettes pour voir leur rotation relative.",
+    "Bewege die Controller, um ihre relative Drehung zu sehen.",
+    "Mueve los mandos para ver su rotación relativa.",
+  ],
+  gyroTestWaiting: ["Waiting for gyro data…", "En attente des données gyro…", "Warte auf Gyrodaten …", "Esperando datos del giroscopio…"],
+  gyroTestNoOutput: [
+    "No gyro data from the plugin relay.",
+    "Aucune donnée gyro du relais du plugin.",
+    "Keine Gyrodaten vom Plugin-Relay.",
+    "El relé del complemento no envía datos del giroscopio.",
+  ],
+  gyroPitch: ["Pitch (X)", "Tangage (X)", "Nicken (X)", "Cabeceo (X)"],
+  gyroYaw: ["Yaw (Y)", "Lacet (Y)", "Gieren (Y)", "Guiñada (Y)"],
+  gyroRoll: ["Roll (Z)", "Roulis (Z)", "Rollen (Z)", "Alabeo (Z)"],
   calibrationHelp: [
     "Set the controllers down. Wait 5 seconds, then keep them still for 3 seconds.",
     "Pose les manettes. Attends 5 secondes, puis garde-les immobiles pendant 3 secondes.",
@@ -223,7 +243,6 @@ const catalog = {
     "OGUI hat den Controller-Wechsel nicht bestätigt.",
     "OGUI no confirmó el cambio de mando.",
   ],
-  beta: ["beta", "bêta", "Beta", "beta"],
 } satisfies Record<string, Translations>;
 
 export type MessageKey = keyof typeof catalog;

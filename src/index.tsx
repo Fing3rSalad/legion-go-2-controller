@@ -5,8 +5,7 @@ import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useTranslation } from "./i18n";
 import type { MessageKey } from "./i18n";
 import { RgbSection, watchSteamRgb } from "./rgb";
-
-type Mode = "native" | "left" | "right" | "both";
+import { GyroTest, type Mode } from "./gyro-test";
 type Button = "desktop" | "page";
 type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
@@ -130,6 +129,7 @@ function Content() {
   const [failure,setFailure] = useState(false);
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
+  const [calibrationRequested,setCalibrationRequested] = useState(false);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
   const buttonActions = [
     {label:t("buttonDefault"), data:"default"},
@@ -161,13 +161,25 @@ function Content() {
   },[]);
   const gyroMode = status?.mode;
   const xbox = status?.target === "xbox-elite";
-  const gyroMessage = failure ? t("requestFailed") : (gyroPreview ? t("applyingGyro") :
-    xbox ? t("xboxUnavailable") : statusText(status?.message)) || t("inputConnecting");
+  const calibrationInProgress = status?.state === "calibration";
+  const showCalibrationHelp = calibrationRequested && (busy || status?.state === "starting");
+  const calibrationDescription = calibrationRequested && calibrationInProgress ? statusText(status?.message)
+    : showCalibrationHelp ? t("calibrationHelp") : undefined;
+  const gyroConfirmation = ["nativeActive", "nativeRestored", "rightActive", "leftActive", "bothActive"]
+    .includes(status?.message ?? "");
+  const gyroMessage = failure ? t("requestFailed") : gyroPreview ? t("applyingGyro") :
+    xbox ? t("xboxUnavailable") : !status ? t("inputConnecting") :
+    gyroConfirmation || calibrationDescription ? "" : statusText(status.message);
   const oguiState = status?.ogui.state ?? "checking";
   const controllerMode = controllers.find(option => option.data === (status?.ogui.preferred || status?.target))?.data;
   const currentController = controllers.find(option => option.data === (controllerPreview ?? controllerMode));
   const activeControllerName = status?.targetName || t(status ? "controllerMissing" : "detecting");
   const help = oguiHelp[oguiState];
+  useEffect(() => {
+    if (calibrationRequested && !busy && status?.state !== "starting" && !calibrationInProgress) {
+      setCalibrationRequested(false);
+    }
+  }, [calibrationRequested, busy, status?.state, calibrationInProgress]);
   useEffect(() => {
     if (busy) return;
     let apply: () => Promise<Status>;
@@ -200,7 +212,7 @@ function Content() {
       {oguiState === "ready" ? <PanelSectionRow>
         <IconSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
           label={currentController?.label || t("defaultController")}
-          description={controllerPreview ? t("controllerApplying") : `${t("activeController")} · ${activeControllerName}`}
+          description={controllerPreview ? t("controllerApplying") : undefined}
           value={controllers.findIndex(option => option.data === (currentController?.data ?? fallbackController))}
           notchLabels={controllerNotches} disabled={busy}
           onChange={value => {
@@ -235,7 +247,8 @@ function Content() {
       <PanelSectionRow>
         <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
           value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
-          notchLabels={gyroNotches} disabled={busy || xbox || !status} bottomSeparator="none"
+          notchLabels={gyroNotches} disabled={busy || xbox || !status}
+          bottomSeparator={gyroMessage ? "none" : "standard"}
           onChange={value => {
             const option = modes[value];
             if (option && !busy && !xbox) {
@@ -244,13 +257,23 @@ function Content() {
           }}
         />
       </PanelSectionRow>
-      <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>
+      {gyroMessage && <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>}
       {xbox && gyroMode !== "native" &&
         <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(()=>setMode("native"))}>{t("gyroDefault")}</ButtonItem></PanelSectionRow>}
       {status && !xbox && status.mode !== "native" && ["stopped", "error"].includes(status.state) &&
-        <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(()=>setMode(status.mode))}>{t("relayRestart")}</ButtonItem></PanelSectionRow>}
+        <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={()=>invoke(()=>setMode(status.mode))}>{t("relayRestart")}</ButtonItem></PanelSectionRow>}
       <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy || xbox || status?.mode==="native" || !status} description={t("calibrationHelp")} onClick={()=>invoke(calibrate)}>
+        <ButtonItem layout="below" disabled={busy || !status}
+          onClick={() => showModal(<GyroTest t={t} mode={xbox ? "native" : gyroMode ?? "native"}/>)}>
+          {t("gyroTestButton")}
+        </ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" disabled={busy || xbox || status?.mode==="native" || !status || calibrationInProgress || showCalibrationHelp}
+          description={calibrationDescription} onClick={() => {
+            setCalibrationRequested(true);
+            return invoke(calibrate);
+          }}>
           {t("recalibrate")}
         </ButtonItem>
       </PanelSectionRow>
@@ -273,7 +296,7 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
-    <RgbSection t={t} version="v0.5.2"/>
+    <RgbSection t={t} version="v0.6.0"/>
   </div>;
 }
 

@@ -151,7 +151,8 @@ export function RgbSection({t, version}: {t: (key: MessageKey) => string; versio
     </PanelSectionRow>}
     {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
     <PanelSectionRow>
-      <Field description={`${version} ${t("beta")}`} focusable={false} bottomSeparator="none"/>
+      <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>{version}</span>}
+        focusable={false} bottomSeparator="none"/>
     </PanelSectionRow>
   </PanelSection>;
 }
