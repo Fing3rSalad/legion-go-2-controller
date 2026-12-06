@@ -14,10 +14,13 @@ RINGS = Path("/sys/class/leds/go:rgb:joystick_rings")
 PRODUCT_NAME = Path("/sys/class/dmi/id/product_name")
 STEAM_RGB_MODELS = {"83N0", "83N1"}
 RGB_EFFECTS = ("monocolor", "breathe", "chroma", "rainbow")
+SUSPEND_THRESHOLD_SECONDS = 0.05
+MAX_CLOCK_SAMPLE_SECONDS = 0.01
 WAKE_SETTLE_SECONDS = 3
 WAKE_WINDOW_SECONDS = 25
 WAKE_ATTEMPTS = 3
 DARK_SETTLE_SECONDS = 10
+STEAM_SAMPLE_SECONDS = 8
 
 
 def suspend_offset():
@@ -25,7 +28,11 @@ def suspend_offset():
     if clock is None:
         return None
     try:
-        return time.clock_gettime(clock) - time.monotonic()
+        before = time.monotonic()
+        boot = time.clock_gettime(clock)
+        after = time.monotonic()
+        if after - before <= MAX_CLOCK_SAMPLE_SECONDS:
+            return boot - (before + after) / 2
     except (OSError, ValueError):
         return None
 
@@ -47,6 +54,8 @@ class JoystickRgb:
         except (OSError, ValueError):
             self.steam_supported = False
         self.previous = self._snapshot()
+        self.driver_available = self.previous is not None
+        self.steam_brightness = None
         self.dark_since = None
         self.wake_started = None
         self.ready_since = None
@@ -137,6 +146,9 @@ class JoystickRgb:
             self.previous = current
         return self.status(current)
 
+    def track_steam_brightness(self, enabled, brightness):
+        self.steam_brightness = (brightness if enabled else 0, time.monotonic())
+
     def change(self, changes):
         current = self._snapshot()
         if current is None:
@@ -206,20 +218,33 @@ class JoystickRgb:
         if now - self.dark_since >= DARK_SETTLE_SECONDS or not self._active_brightness(self.previous):
             self.previous = reading
 
+    def _start_resume(self, now):
+        self.wake_started = now
+        self.ready_since = None
+        self.dark_since = None
+        self.attempts = 0
+        if self.logger:
+            self.logger.info("Reprise RGB : luminosité avant veille %s.",
+                             self._active_brightness(self.previous))
+
     def check_resume(self, now, offset):
         if offset is not None:
-            if self.offset is not None and offset - self.offset >= 1:
-                self.wake_started = now
-                self.ready_since = None
-                self.dark_since = None
-                self.attempts = 0
-                if self.logger:
-                    self.logger.info("Reprise RGB : luminosité avant veille %s.",
-                                     self._active_brightness(self.previous))
+            # s2idle may only stop the monotonic clock for a fraction of a second.
+            if self.offset is not None and offset - self.offset >= SUSPEND_THRESHOLD_SECONDS:
+                self._start_resume(now)
             self.offset = offset
         current = self._snapshot()
         if self.wake_started is not None and now - self.wake_started > WAKE_WINDOW_SECONDS:
             self.wake_started = None
+        steam_brightness = None
+        if self.steam_brightness is not None:
+            value, sampled = self.steam_brightness
+            if now - sampled <= STEAM_SAMPLE_SECONDS:
+                steam_brightness = value
+        if current and not self.driver_available and self.wake_started is None and steam_brightness:
+            # The rings can be re-enumerated even when s2idle barely stops the clock.
+            self._start_resume(now)
+        self.driver_available = current is not None
         if not current:
             self.ready_since = None
             return
@@ -228,13 +253,19 @@ class JoystickRgb:
             return
         if self.ready_since is None:
             self.ready_since = now
-        target = self._active_brightness(self.previous)
+        active = self._active_brightness(current)
+        if steam_brightness is not None:
+            target = round(steam_brightness * current.maximum / 100)
+        elif self._active_brightness(self.previous) and not active:
+            target = max(1, round(self._active_brightness(self.previous) * current.maximum / self.previous.maximum))
+        else:
+            target = 0
         if (now - self.ready_since < WAKE_SETTLE_SECONDS or self.attempts >= WAKE_ATTEMPTS
                 or not target or current.settings["enabled"] != "true"
-                or self._active_brightness(current)):
+                or active == target):
             return
         self.attempts += 1
-        brightness = str(max(1, round(target * current.maximum / self.previous.maximum)))
+        brightness = str(target)
         try:
             self._write("brightness", brightness)
             confirmed = self._read("brightness") == brightness

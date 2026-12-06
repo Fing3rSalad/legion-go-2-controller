@@ -96,6 +96,10 @@ class Plugin:
     async def track_rgb_settings(self):
         return self.rgb.track()
 
+    async def track_steam_rgb_brightness(self, enabled, brightness):
+        if not self.closing and type(enabled) is bool and type(brightness) is int and 0 <= brightness <= 100:
+            self.rgb.track_steam_brightness(enabled, brightness)
+
     async def set_rgb_settings(self, changes):
         if self.closing or not isinstance(changes, dict):
             return self.rgb.status(failed=True)
