@@ -43,6 +43,10 @@ Tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 a
 
 For a bug or suggestion, [open an issue](../../issues/new/choose). For a gyro bug, include the virtual controller, gyro source, whether the controllers were attached, and the Steam Input setting for the game.
 
+## Credits
+
+OpenAI Codex wrote the plugin code. Fing3rSalad defined the features, guided development, tested the plugin on his Legion Go 2, and maintains this repository.
+
 ## Build
 
 ```sh

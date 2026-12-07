@@ -58,6 +58,10 @@ Le plugin ne remplace pas un profil Steam Input, et il nécessite une cible virt
 
 L’isolation du gyro droit a été vérifiée dans Roboquest avec Steam Input et dans Super Mario Odyssey sans Steam Input, y compris après reconnexion des manettes et sortie de veille.
 
+## Crédits
+
+Le code de ce plugin a été écrit par OpenAI Codex. Fing3rSalad a défini les fonctionnalités, guidé le développement, testé le plugin sur sa Legion Go 2 et maintient ce dépôt.
+
 ## Construction
 
 npm ci --legacy-peer-deps
