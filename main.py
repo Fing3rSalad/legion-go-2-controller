@@ -1,5 +1,6 @@
 """Decky backend: supervise the measured HID -> InputPlumber relay."""
 import asyncio
+from contextlib import closing
 import json
 import os
 import time
@@ -30,6 +31,7 @@ class Plugin:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.pref = self.dir / "gyro-selector.json"
         self.bias = self.dir / "gyro-bias.json"
+        self.relay_module = None
         self.gyro_reader = None
         self.gyro_test_lock = asyncio.Lock()
         self.gyro_test_frame = None
@@ -56,6 +58,9 @@ class Plugin:
         self.lock = asyncio.Lock()
         self.ogui_lock = asyncio.Lock()
         self.ogui = {"state": "checking", "preferred": ""}
+        self.ogui_check_after = 0
+        self.ogui_load_until = time.monotonic() + 15
+        self.ogui_suspend_offset = joystick_rgb.suspend_offset()
         self.ogui_message = ""
         self.reconnect = asyncio.Event()
         self.status = "native" if self.mode == "native" else "stopped"
@@ -69,7 +74,7 @@ class Plugin:
             self.message = "rootRequired"
             self.watch_allowed = False
         try:
-            self.ogui = await self._ogui_call("upgrade")
+            self._cache_ogui(await self._ogui_call("upgrade"))
         except Exception as error:
             decky.logger.warning("Mise à jour de l’extension OGUI : %s", error)
         await self._refresh_target()
@@ -91,8 +96,17 @@ class Plugin:
                 "buttonMessage": self.button_message, "ogui": self.ogui,
                 "oguiMessage": self.ogui_message}
 
-    async def get_status(self):
-        await self._refresh_ogui()
+    async def get_status(self, refresh_ogui=False):
+        offset = joystick_rgb.suspend_offset()
+        resumed = (offset is not None and self.ogui_suspend_offset is not None
+                   and offset - self.ogui_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
+        self.ogui_suspend_offset = offset
+        if refresh_ogui is True or resumed:
+            self._check_ogui_after_session_change()
+        if time.monotonic() >= self.ogui_check_after:
+            async with self.ogui_lock:
+                if time.monotonic() >= self.ogui_check_after:
+                    await self._refresh_ogui()
         return self._result()
 
     async def get_gyro_test(self):
@@ -115,7 +129,7 @@ class Plugin:
                 if self.status == "active":
                     return None
             if self.gyro_reader is None:
-                self.gyro_reader = _load_sibling("relay").GyroReader(self.bias)
+                self.gyro_reader = self._relay_api().GyroReader(self.bias)
             return await asyncio.to_thread(self.gyro_reader.sample)
 
     async def get_rgb_status(self):
@@ -146,18 +160,30 @@ class Plugin:
         return await ogui_bridge.call(getattr(decky, "DECKY_USER", ""),
                                       decky.DECKY_USER_HOME, action, *args)
 
+    def _check_ogui_after_session_change(self):
+        self.ogui_load_until = time.monotonic() + 15
+        self.ogui_check_after = 0
+
+    def _cache_ogui(self, status):
+        self.ogui = status
+        now = time.monotonic()
+        # A newly started session may need a few checks before the extension responds.
+        self.ogui_check_after = (now + 2 if status["state"] == "waiting"
+                                 and now + 2 <= self.ogui_load_until else float("inf"))
+
     async def _refresh_ogui(self):
         try:
-            self.ogui = await self._ogui_call("status")
+            status = await self._ogui_call("status")
         except Exception as error:
             decky.logger.warning("État de l’extension OGUI indisponible : %s", error)
-            self.ogui = {"state": "unavailable", "preferred": ""}
+            status = {"state": "unavailable", "preferred": ""}
+        self._cache_ogui(status)
 
     async def install_ogui_extension(self):
         async with self.ogui_lock:
             self.ogui_message = ""
             try:
-                self.ogui = await self._ogui_call("install")
+                self._cache_ogui(await self._ogui_call("install"))
             except Exception as error:
                 decky.logger.warning("Installation de l’extension OGUI : %s", error)
                 self.ogui_message = "installFailed"
@@ -167,6 +193,7 @@ class Plugin:
         async with self.ogui_lock:
             try:
                 await self._ogui_call("restart_steam")
+                self._check_ogui_after_session_change()
                 self.ogui_message = "restartRequested"
             except Exception as error:
                 decky.logger.warning("Relance de Steam : %s", error)
@@ -200,9 +227,21 @@ class Plugin:
             await self._refresh_ogui()
         return self._result()
 
+    def _relay_api(self):
+        if self.relay_module is None:
+            self.relay_module = _load_sibling("relay")
+        return self.relay_module
+
+    def _read_target(self):
+        try:
+            with closing(self._relay_api().SD()) as bus:
+                return targets.current(bus)
+        except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
+            return targets.current()
+
     async def _refresh_target(self):
         try:
-            self.target, self.target_name = await asyncio.to_thread(targets.current)
+            self.target, self.target_name = await asyncio.to_thread(self._read_target)
             return True
         except Exception:
             self.target_name = ""

@@ -5,7 +5,9 @@ Les offsets HID sont documentés dans le projet BSD-3-Clause LegionGo2Companion;
 implémentation autonome. Aucune installation ni modification de sysfs.
 """
 import argparse
+from contextlib import contextmanager
 import ctypes as C
+import errno
 import fcntl
 import json
 import tempfile
@@ -31,6 +33,8 @@ class RelayError(RuntimeError):
 
 SERVICE = "org.shadowblip.InputPlumber"
 IFACE = "org.shadowblip.Input.CompositeDevice"
+DBUS_SERVICE = "org.freedesktop.DBus"
+DBUS_PATH = "/org/freedesktop/DBus"
 IMU = {f"{k}:{s}" for k in ("Gyroscope", "Accelerometer")
        for s in ("Left", "Right", "Center")}
 SIDES = ("left", "right")
@@ -87,8 +91,7 @@ def write_map(path, mapping):
     busctl("set-property", SERVICE, path, IFACE, "FilteredEvents", "a{sas}", *args)
 
 def owner():
-    return busctl("call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                  "org.freedesktop.DBus", "GetNameOwner", "s", SERVICE)
+    return busctl("call", DBUS_SERVICE, DBUS_PATH, DBUS_SERVICE, "GetNameOwner", "s", SERVICE)
 
 def discover(require_motion_target=True):
     paths = [p for p in busctl("tree", SERVICE, "--list").splitlines()
@@ -169,21 +172,11 @@ def read_latest(fd, wait=0.1):
         except BlockingIOError:
             break
         if not p:
-            raise RuntimeError("Contrôleur HID déconnecté")
+            raise OSError(errno.ENODEV, "Contrôleur HID déconnecté")
         decoded = decode(p)
         if decoded:
             last = decoded
     return last
-
-def matrix(value):
-    items = value.lower().split(",")
-    if len(items) != 3 or sorted(x.lstrip("+-") for x in items) != ["x", "y", "z"]:
-        raise argparse.ArgumentTypeError("Matrice attendue : x,y,z (ex. -x,z,y)")
-    return tuple(("xyz".index(x.lstrip("+-")), -1 if x.startswith("-") else 1)
-                 for x in items)
-
-def transform(values, m):
-    return tuple(values[i]*sign for i, sign in m)
 
 class SD:
     """Appels sd-bus natifs, pas de processus busctl à chaque échantillon."""
@@ -201,9 +194,10 @@ class SD:
         self.container = bind("sd_bus_message_open_container", [ptr,C.c_char,string])
         self.append_array = bind("sd_bus_message_append_array", [ptr,C.c_char,ptr,C.c_size_t])
         self.close_container = bind("sd_bus_message_close_container", [ptr])
+        self.enter_container = bind("sd_bus_message_enter_container", [ptr,C.c_char,string])
+        self.read_basic = bind("sd_bus_message_read_basic", [ptr,C.c_char,ptr])
         self.msg_unref = bind("sd_bus_message_unref", [ptr], ptr)
         self.call = bind("sd_bus_call", [ptr,ptr,C.c_uint64,ptr,C.POINTER(ptr)])
-        self.signature = bind("sd_bus_message_get_signature", [ptr,integer], string)
         self.bus = ptr()
         self.check(self.open(C.byref(self.bus)))
 
@@ -236,6 +230,60 @@ class SD:
             if reply:
                 self.msg_unref(reply)
             self.msg_unref(msg)
+
+    @contextmanager
+    def _reply(self, destination, path, interface, method, signature, *args):
+        msg = C.c_void_p()
+        reply = C.c_void_p()
+        self.check(self.msg_new(self.bus, C.byref(msg), destination.encode(), path.encode(),
+                                interface.encode(), method.encode()))
+        try:
+            if signature:
+                self.check(self.msg_append(msg, signature, *(C.c_char_p(arg.encode()) for arg in args)))
+            self.check(self.call(self.bus, msg, 3_000_000, None, C.byref(reply)))
+            yield reply
+        finally:
+            if reply:
+                self.msg_unref(reply)
+            self.msg_unref(msg)
+
+    def _enter(self, reply, kind, contents):
+        if self.enter_container(reply, kind, contents) <= 0:
+            raise RuntimeError("Réponse D-Bus mal formée.")
+
+    def _read_string(self, reply, kind):
+        value = C.c_char_p()
+        result = self.read_basic(reply, kind, C.byref(value))
+        self.check(result)
+        return value.value.decode() if result else None
+
+    def string_reply(self, destination, path, interface, method, signature=None, *args, variant=False):
+        with self._reply(destination, path, interface, method, signature, *args) as reply:
+            if variant:
+                self._enter(reply, b"v", b"s")
+            value = self._read_string(reply, b"s")
+            if value is None:
+                raise RuntimeError("Réponse D-Bus sans chaîne.")
+            return value
+
+    def inputplumber_owner(self):
+        name = self.string_reply(DBUS_SERVICE, DBUS_PATH, DBUS_SERVICE, "GetNameOwner", b"s", SERVICE)
+        # The recovery journal also needs to work with releases that used busctl.
+        return f's "{name}"'
+
+    def string_property(self, path, interface, name):
+        return self.string_reply(SERVICE, path, "org.freedesktop.DBus.Properties",
+                                 "Get", b"ss", interface, name, variant=True)
+
+    def string_array_property(self, path, interface, name):
+        with self._reply(SERVICE, path, "org.freedesktop.DBus.Properties",
+                         "Get", b"ss", interface, name) as reply:
+            self._enter(reply, b"v", b"as")
+            self._enter(reply, b"a", b"s")
+            return list(iter(lambda: self._read_string(reply, b"s"), None))
+
+    def profile_name(self, path):
+        return self.string_property(path, IFACE, "ProfileName")
 
     def close(self):
         if self.bus:
@@ -398,18 +446,33 @@ class GyroReader:
         return None
 
 
-class Watchdog:
-    """Vérification en arrière-plan, sans bloquer le flux gyro."""
-    def __init__(self, path, original_owner, active):
+class LegacyFilterRouting:
+    """Direct event filters for the standalone diagnostic mode."""
+    def __init__(self, path, source, original_owner, baseline):
+        self.path, self.source, self.owner = path, source, original_owner
+        self.baseline = baseline
+        self.active = {**baseline, source: sorted(set(baseline.get(source, [])) | IMU)}
+        self.changed = False
         self.done = threading.Event()
         self.error = None
-        self.path, self.owner, self.active = path, original_owner, active
-        self.thread = threading.Thread(target=self.run, name="gyro-watchdog", daemon=True)
+        self.thread = None
 
     def start(self):
+        # A lost D-Bus reply can hide a successful write.
+        atomic_json(JOURNAL, {"path": self.path, "owner": self.owner, "source": self.source,
+                              "baseline": self.baseline, "active": self.active})
+        self.changed = True
+        write_map(self.path, self.active)
+        for _ in range(20):
+            if parse_map(prop(self.path, "FilteredEvents")) == self.active:
+                break
+            time.sleep(.05)
+        else:
+            raise RelayError("filterFailed", "InputPlumber n'a pas confirmé le filtrage")
+        self.thread = threading.Thread(target=self._watch, name="gyro-watchdog", daemon=True)
         self.thread.start()
 
-    def run(self):
+    def _watch(self):
         while not self.done.wait(1.0):
             try:
                 if owner() != self.owner or parse_map(prop(self.path, "FilteredEvents")) != self.active:
@@ -418,10 +481,26 @@ class Watchdog:
                 self.error = exc
                 return
 
-    def close(self):
+    def check(self):
+        if self.error is not None:
+            raise RuntimeError(f"Vérification InputPlumber : {self.error}")
+
+    def close(self, sd):
         self.done.set()
         # Vérifications en lecture seule : pas de concurrence avec la restauration.
-        self.thread.join(timeout=0.1)
+        if self.thread is not None:
+            self.thread.join(timeout=0.1)
+        if self.changed:
+            try:
+                if owner() == self.owner and parse_map(prop(self.path, "FilteredEvents")) == self.active:
+                    try:
+                        sd.send(self.path, "Gyroscope:Center", (0, 0, 0))
+                    except OSError:
+                        pass
+                recover()
+                print("Filtres d'origine restaurés.", flush=True)
+            except Exception as error:
+                print(f"ATTENTION : restauration non confirmée : {error}", file=sys.stderr)
 
 
 class Timing:
@@ -450,15 +529,17 @@ class Timing:
 def run_buttons_only(profile_route, buttons, seconds):
     from targets import composite
 
-    routing = profile_route.ProfileRouting(composite(), owner(), busctl, owner, atomic_json,
-                                           mute_gyro=False, buttons=buttons)
-    start = time.monotonic()
+    sd = SD()
     try:
+        routing = profile_route.ProfileRouting(composite(), owner(), busctl, sd.inputplumber_owner, atomic_json,
+                                               mute_gyro=False, buttons=buttons, profile_name=sd.profile_name)
+        start = time.monotonic()
         while not STOP and (not seconds or time.monotonic() - start < seconds):
             if routing.ensure():
                 print("BUTTONS ACTIVE", flush=True)
             time.sleep(.5)
     finally:
+        sd.close()
         if profile_route.recover(busctl, owner):
             print("Profil OpenGamepadUI restauré.", flush=True)
 
@@ -529,12 +610,9 @@ def main():
     expected = IMU - {"Gyroscope:Center", "Accelerometer:Center"}
     if set(baseline.get(source, [])) & IMU != expected:
         raise RuntimeError("Les filtres d'origine (gyro Center) ne sont pas actifs. Restaurer le réglage initial.")
-    active = {k: list(v) for k,v in baseline.items()}
-    active[source] = sorted(set(active.get(source, [])) | IMU)
     fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     sd = None
-    watchdog = None
-    changed = False
+    legacy = None
     try:
         biases = None
         if args.bias_file and args.bias_file.is_file() and not args.recalibrate:
@@ -560,21 +638,11 @@ def main():
             raise RuntimeError("La configuration a changé pendant la calibration.")
         routing = None
         if profile_routing:
-            routing = profile_routing.ProfileRouting(path, original_owner, busctl, owner, atomic_json,
-                                                      buttons=buttons)
+            routing = profile_routing.ProfileRouting(path, original_owner, busctl, sd.inputplumber_owner, atomic_json,
+                                                      buttons=buttons, profile_name=sd.profile_name)
         else:
-            # A lost D-Bus reply can hide a successful write.
-            atomic_json(JOURNAL, {"path":path,"owner":original_owner,"source":source,"baseline":baseline,"active":active})
-            changed = True
-            write_map(path, active)
-            for _ in range(20):
-                if parse_map(prop(path, "FilteredEvents")) == active:
-                    break
-                time.sleep(.05)
-            else:
-                raise RelayError("filterFailed", "InputPlumber n'a pas confirmé le filtrage")
-            watchdog = Watchdog(path, original_owner, active)
-            watchdog.start()
+            legacy = LegacyFilterRouting(path, source, original_owner, baseline)
+            legacy.start()
         selected = SIDES if args.source == "both" else (args.source,)
         start = time.monotonic()
         last = start
@@ -592,8 +660,8 @@ def main():
             print(f"ACTIVE {args.source} : {device} (Ctrl+C pour restaurer).", flush=True)
         while not STOP and (not args.seconds or time.monotonic() - start < args.seconds):
             now = time.monotonic()
-            if watchdog and watchdog.error is not None:
-                raise RuntimeError(f"Vérification InputPlumber : {watchdog.error}")
+            if legacy:
+                legacy.check()
             if routing and now >= next_check:
                 try:
                     if routing.ensure():
@@ -670,25 +738,14 @@ def main():
             if args.diagnostic:
                 timing.record(now, time.monotonic())
     finally:
-        if watchdog:
-            watchdog.close()
+        if legacy:
+            legacy.close(sd)
         if profile_routing:
             try:
                 if profile_routing.recover(busctl, owner):
                     print("Profil OpenGamepadUI restauré.", flush=True)
             except Exception as e:
                 print(f"ATTENTION : restauration du profil non confirmée : {e}", file=sys.stderr)
-        if changed:
-            try:
-                if owner() == original_owner and parse_map(prop(path, "FilteredEvents")) == active and sd:
-                    try:
-                        sd.send(path,"Gyroscope:Center",(0,0,0))
-                    except OSError:
-                        pass
-                recover()
-                print("Filtres d'origine restaurés.", flush=True)
-            except Exception as e:
-                print(f"ATTENTION : restauration non confirmée : {e}", file=sys.stderr)
         if sd:
             sd.close()
         if fd is not None:

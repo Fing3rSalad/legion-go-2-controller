@@ -102,7 +102,8 @@ def recover(busctl, owner):
 
 
 class ProfileRouting:
-    def __init__(self, path, original_owner, busctl, owner, atomic_json, *, mute_gyro=True, buttons=None):
+    def __init__(self, path, original_owner, busctl, owner, atomic_json, *,
+                 mute_gyro=True, buttons=None, profile_name=None):
         self.path = path
         self.original_owner = original_owner
         self.busctl = busctl
@@ -111,12 +112,13 @@ class ProfileRouting:
         self.mute_gyro = mute_gyro
         self.buttons = buttons
         self.name = PROFILE_PREFIX + uuid.uuid4().hex
+        self.profile_name = profile_name or (lambda path: _read(busctl, path, "get-property", "ProfileName"))
 
     def ensure(self):
         """Apply the IMU mappings to the latest OpenGamepadUI profile when needed."""
         if self.owner() != self.original_owner:
             raise RuntimeError("InputPlumber a redémarré pendant le relais gyro.")
-        name = _read(self.busctl, self.path, "get-property", "ProfileName")
+        name = self.profile_name(self.path)
         if name == self.name:
             return False
         if name.startswith(PROFILE_PREFIX):
