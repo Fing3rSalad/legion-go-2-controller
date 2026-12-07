@@ -10,7 +10,7 @@ type Button = "desktop" | "page";
 type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; auto: boolean; calibrated: boolean; running: boolean; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
-const getStatus = callable<[],Status>("get_status");
+const getStatus = callable<[refreshOgui: boolean],Status>("get_status");
 const installOgui = callable<[],Status>("install_ogui_extension");
 const restartSteam = callable<[],Status>("restart_steam");
 const setController = callable<[Controller],Status>("set_controller");
@@ -126,10 +126,11 @@ function Content() {
   const { t, statusText } = useTranslation();
   const [status,setStatus] = useState<Status>();
   const [busy,setBusy] = useState(false);
-  const [failure,setFailure] = useState(false);
+  const [failure,setFailure] = useState<"read" | "action">();
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
   const [calibrationRequested,setCalibrationRequested] = useState(false);
+  const firstStatus = useRef(true);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
   const buttonActions = [
     {label:t("buttonDefault"), data:"default"},
@@ -142,19 +143,31 @@ function Content() {
   useEffect(() => {
     if (busy) return;
     let alive = true;
-    const update = () => {getStatus().then(s => {if(alive) setStatus(s);}).catch(error => {
-      if (alive) setFailure(true);
+    const update = (refreshOgui = false) => {getStatus(refreshOgui).then(s => {
+      if (alive) {
+        setStatus(s);
+        setFailure(previous => previous === "read" ? undefined : previous);
+      }
+    }).catch(error => {
+      if (alive) setFailure(previous => previous ?? "read");
       console.error("Legion Go 2 Controller:", error);
     });};
-    update();
-    const interval = setInterval(update,1000);
-    return () => {alive=false; clearInterval(interval);};
+    const onVisible = () => { if (!document.hidden) update(true); };
+    update(firstStatus.current);
+    firstStatus.current = false;
+    const interval = setInterval(() => update(),1000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   },[busy]);
   const invoke = useCallback(async (fn:()=>Promise<Status>) => {
-    setBusy(true);setFailure(false);
+    setBusy(true);setFailure(undefined);
     try {setStatus(await fn());}
     catch(error){
-      setFailure(true);
+      setFailure("action");
       console.error("Legion Go 2 Controller:", error);
     }
     finally {setBusy(false);}
@@ -174,6 +187,8 @@ function Content() {
   const controllerMode = controllers.find(option => option.data === (status?.ogui.preferred || status?.target))?.data;
   const currentController = controllers.find(option => option.data === (controllerPreview ?? controllerMode));
   const activeControllerName = status?.targetName || t(status ? "controllerMissing" : "detecting");
+  const controllerMismatch = status?.targetName && status.ogui.preferred
+    && status.target !== status.ogui.preferred;
   const help = oguiHelp[oguiState];
   useEffect(() => {
     if (calibrationRequested && !busy && status?.state !== "starting" && !calibrationInProgress) {
@@ -212,7 +227,8 @@ function Content() {
       {oguiState === "ready" ? <PanelSectionRow>
         <IconSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
           label={currentController?.label || t("defaultController")}
-          description={controllerPreview ? t("controllerApplying") : undefined}
+          description={controllerPreview ? t("controllerApplying")
+            : controllerMismatch ? `${t("activeController")} · ${activeControllerName}` : undefined}
           value={controllers.findIndex(option => option.data === (currentController?.data ?? fallbackController))}
           notchLabels={controllerNotches} disabled={busy}
           onChange={value => {
@@ -296,7 +312,7 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
-    <RgbSection t={t} version="v0.6.0"/>
+    <RgbSection t={t} version="v0.6.4"/>
   </div>;
 }
 

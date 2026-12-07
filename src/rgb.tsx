@@ -25,12 +25,22 @@ const hueStyle = hueTrack && `
   }
 `;
 
+let steamSample: {expires: number; reading: ReturnType<typeof findSteamRings>} | undefined;
+
+function readSteamRings(fresh = false) {
+  const now = performance.now();
+  if (fresh || !steamSample || now >= steamSample.expires) {
+    steamSample = {expires: now + 1500, reading: findSteamRings()};
+  }
+  return steamSample.reading;
+}
+
 export function watchSteamRgb() {
   let active = true;
   let timer: ReturnType<typeof setTimeout>;
   const sample = async () => {
     try {
-      const target = await findSteamRings();
+      const target = await readSteamRings();
       const ring = target?.ring;
       if (active && ring?.supports_brightness && typeof ring.enabled === "boolean"
           && typeof ring.brightness === "number" && ring.brightness >= 0 && ring.brightness <= 1) {
@@ -46,23 +56,23 @@ export function watchSteamRgb() {
   return () => {active = false; clearTimeout(timer);};
 }
 
-async function readRgb(): Promise<RgbStatus> {
+async function readRgb(fresh = false): Promise<RgbStatus> {
   const driver = await readDriver();
-  const steam = (driver.available || driver.steamSupported) && await findSteamRings();
+  const steam = (driver.available || driver.steamSupported) && await readSteamRings(fresh);
   return steam ? {...driver, ...steamRgbSettings(steam), available:true} : driver;
 }
 
 async function setRgb(changes: RgbChanges): Promise<RgbStatus> {
   const driver = await readDriver();
-  const steam = (driver.available || driver.steamSupported) && await findSteamRings();
+  const steam = (driver.available || driver.steamSupported) && await readSteamRings(true);
   if (!steam) return setDriver(changes);
   try {
     await applySteamRgb(steam, changes);
     await trackDriver();
-    return readRgb();
+    return readRgb(true);
   } catch (error) {
     console.error("Legion Go 2 Controller:", error);
-    return {...await readRgb(), failed: true};
+    return {...await readRgb(true), failed: true};
   }
 }
 
@@ -70,16 +80,19 @@ export function RgbSection({t, version}: {t: (key: MessageKey) => string; versio
   const [status, setStatus] = useState<RgbStatus>();
   const [draft, setDraft] = useState<RgbChanges>({});
   const [applying, setApplying] = useState<RgbChanges>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<"read" | "action">();
 
   useEffect(() => {
     if (applying) return;
     let active = true;
     const refresh = () => {
       void readRgb().then(value => {
-        if (active) setStatus(value);
+        if (active) {
+          setStatus(value);
+          setFailure(previous => previous === "read" ? undefined : previous);
+        }
       }).catch(() => {
-        if (active) setFailed(true);
+        if (active) setFailure(previous => previous ?? "read");
       });
     };
     refresh();
@@ -92,11 +105,11 @@ export function RgbSection({t, version}: {t: (key: MessageKey) => string; versio
     const timer = setTimeout(() => {
       setApplying(draft);
       setDraft({});
-      setFailed(false);
+      setFailure(undefined);
       void setRgb(draft).then(value => {
         setStatus(value);
-        setFailed(value.failed);
-      }).catch(() => setFailed(true)).finally(() => setApplying(undefined));
+        setFailure(value.failed ? "action" : undefined);
+      }).catch(() => setFailure("action")).finally(() => setApplying(undefined));
     }, 180);
     return () => clearTimeout(timer);
   }, [applying, draft]);
@@ -149,7 +162,7 @@ export function RgbSection({t, version}: {t: (key: MessageKey) => string; versio
     </> : <PanelSectionRow>
       <Field description={t(status ? "rgbUnavailable" : "detecting")} focusable={false}/>
     </PanelSectionRow>}
-    {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
+    {failure && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
     <PanelSectionRow>
       <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>{version}</span>}
         focusable={false} bottomSeparator="none"/>

@@ -16,6 +16,7 @@ const catalog = {
   tab: ["Tab", "Tab", "Tab", "Tab"],
   virtualController: ["Virtual controller", "Manette virtuelle", "Virtueller Controller", "Mando virtual"],
   defaultController: ["Default controller", "Manette par défaut", "Standard-Controller", "Mando predeterminado"],
+  activeController: ["Active controller", "Manette active", "Aktiver Controller", "Mando activo"],
   controllerApplying: ["Changing controller…", "Application de la manette…", "Controller wird gewechselt …", "Cambiando de mando…"],
   controllerMissing: ["Controller not detected", "Manette non détectée", "Controller nicht erkannt", "No se detecta el mando"],
   detecting: ["Detecting…", "Détection…", "Suche läuft …", "Detectando…"],
