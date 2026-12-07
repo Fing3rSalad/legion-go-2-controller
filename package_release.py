@@ -13,18 +13,26 @@ ROOT = Path(__file__).resolve().parent
 PLUGIN_FOLDER = "LegionGo2GyroSelector"
 SOURCES = (
     "LICENSE",
+    "LICENSE.DECKY",
+    "LICENSE.MIT",
     "LICENSE.HUESYNC",
     "LICENSE.LEGIONGO2COMPANION",
     "button_keys.py",
+    "fan_control.py",
+    "fan_logic.py",
     "joystick_rgb.py",
     "main.py",
     "ogui_bridge.py",
+    "ogui-extension/plugin.json",
+    "ogui-extension/plugin.gd",
     "package-lock.json",
     "package.json",
+    "package_release.py",
     "plugin.json",
     "profile_route.py",
     "relay.py",
     "rollup.config.js",
+    "src/fan.tsx",
     "src/gyro-test.tsx",
     "src/i18n.ts",
     "src/index.tsx",
@@ -62,6 +70,14 @@ def package():
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         for name in bundle_files:
             add_file(archive, f"{PLUGIN_FOLDER}/{name}", (ROOT / name).read_bytes())
+        # Rollup embeds @decky/api in dist/index.js. Include its matching npm sources.
+        decky_api = ROOT / "node_modules" / "@decky" / "api"
+        api_sources = sorted(path for path in (decky_api / "src").rglob("*") if path.is_file())
+        if not api_sources:
+            raise SystemExit("Matching @decky/api sources are missing. Run npm ci first.")
+        for path in [decky_api / "package.json", decky_api / "LICENSE", *api_sources]:
+            name = path.relative_to(decky_api).as_posix()
+            add_file(archive, f"{PLUGIN_FOLDER}/vendor/decky-api/{name}", path.read_bytes())
         add_file(archive, f"{PLUGIN_FOLDER}/README.md", (ROOT / "README.md").read_bytes())
         add_file(archive, f"{PLUGIN_FOLDER}/legion-gyro-ogui.zip", extension.getvalue())
 

@@ -55,6 +55,14 @@ npm run build
 python3 package_release.py
 ```
 
-The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion). This project is distributed under the [MIT License](LICENSE).
+The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
+
+## Fan control
+
+Fan control is off by default. From **Fan → Fan control → Fan settings**, edit the shared curve or assign curves to the four firmware power modes. Choose stepped or interpolated curves, smoothing, or a fixed speed. Changes take effect when you select **Apply**. Use one fan-control utility at a time. Turning the switch off returns control to the firmware.
+
+The fan controller uses GPLv3 code from [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control) by Luke Cama (Rodpad) and the [codingadventures fork](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist contributed to reverse-engineering the embedded controller. The integrated version adapts lifecycle management, wake detection and thermal protection.
+
+The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](LICENSE.MIT) and the existing third-party license notices are included. The installable archive contains the corresponding sources and build scripts.
 
 Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).

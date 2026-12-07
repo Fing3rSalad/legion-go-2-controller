@@ -76,7 +76,7 @@ async function setRgb(changes: RgbChanges): Promise<RgbStatus> {
   }
 }
 
-export function RgbSection({t, version}: {t: (key: MessageKey) => string; version: string}) {
+export function RgbSection({t}: {t: (key: MessageKey) => string}) {
   const [status, setStatus] = useState<RgbStatus>();
   const [draft, setDraft] = useState<RgbChanges>({});
   const [applying, setApplying] = useState<RgbChanges>();
@@ -163,9 +163,5 @@ export function RgbSection({t, version}: {t: (key: MessageKey) => string; versio
       <Field description={t(status ? "rgbUnavailable" : "detecting")} focusable={false}/>
     </PanelSectionRow>}
     {failure && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
-    <PanelSectionRow>
-      <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>{version}</span>}
-        focusable={false} bottomSeparator="none"/>
-    </PanelSectionRow>
   </PanelSection>;
 }

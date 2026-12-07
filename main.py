@@ -21,6 +21,8 @@ targets = _load_sibling("targets")
 button_keys = _load_sibling("button_keys")
 ogui_bridge = _load_sibling("ogui_bridge")
 joystick_rgb = _load_sibling("joystick_rgb")
+fan_logic = _load_sibling("fan_logic")
+fan_control = _load_sibling("fan_control")
 
 MODES = {"native", "left", "right", "both"}
 RELAY_ERROR_CODES = {"filterFailed", "calibrationNeeded"}
@@ -40,6 +42,11 @@ class Plugin:
         self.mode, self.auto = "native", False
         self.buttons = {}
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
+        self.fan = fan_control.FanControl(self.dir / "fan-control.json", decky.logger,
+                                          fan_logic, joystick_rgb.suspend_offset,
+                                          joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
+        self.fan_changed = asyncio.Event()
+        await asyncio.to_thread(self.fan.start)
         try:
             s = json.loads(self.pref.read_text())
             if not isinstance(s, dict):
@@ -80,6 +87,29 @@ class Plugin:
         await self._refresh_target()
         self.watch = asyncio.create_task(self._supervise())
         self.rgb_watch = asyncio.create_task(self.rgb.watch())
+        self.fan_watch = asyncio.create_task(self._watch_fan())
+
+    async def _watch_fan(self):
+        while not self.closing:
+            self.fan_changed.clear()
+            interval = await asyncio.to_thread(self.fan.tick)
+            try:
+                await asyncio.wait_for(self.fan_changed.wait(), interval)
+            except asyncio.TimeoutError:
+                pass
+
+    async def get_fan_status(self):
+        return await asyncio.to_thread(self.fan.status)
+
+    async def set_fan_settings(self, changes):
+        result = await asyncio.to_thread(self.fan.update, changes)
+        self.fan_changed.set()
+        return result
+
+    async def reset_fan_settings(self):
+        result = await asyncio.to_thread(self.fan.reset)
+        self.fan_changed.set()
+        return result
 
     def _save(self):
         tmp = self.pref.with_suffix(".tmp")
@@ -517,6 +547,18 @@ class Plugin:
     async def _unload(self):
         self.closing = True
         self._terminate_relay()
+        fan_watch = getattr(self, "fan_watch", None)
+        if fan_watch is not None:
+            fan_watch.cancel()
+        try:
+            if hasattr(self, "fan"):
+                await asyncio.to_thread(self.fan.close)
+            if fan_watch is not None:
+                await fan_watch
+        except asyncio.CancelledError:
+            pass
+        except Exception as error:
+            decky.logger.warning("Fan monitor stopped unexpectedly: %s", error)
         rgb_watch = getattr(self, "rgb_watch", None)
         if rgb_watch:
             rgb_watch.cancel()

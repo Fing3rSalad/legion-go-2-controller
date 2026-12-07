@@ -20,6 +20,7 @@ The installable archive is `build/LegionGo2Controller-v<VERSION>.zip`. Keep the 
 - `ogui_bridge.py` and `ogui-extension/` manage the saved virtual controller. Preserve per-game OGUI overrides and verify the actual target separately.
 - For changes to the gyro or controller lifecycle, test the four gyro modes, the three supported targets, attaching and detaching the controllers, suspend and resume, switching to Desktop Mode and back, and reboot. Check that the selected mode and mappings survive and that DualSense Edge regains the relay after leaving Xbox One Elite.
 - For RGB changes, check synchronization in both directions between Steam and Decky and verify recovery after suspend. For performance claims, record the test duration, the gyro mode, whether the panel was open, and whether CPU figures include child processes.
+- For fan changes, run `python3 -m unittest discover -s tests`. On the Legion, check temperature and RPM readback, power-mode switching, wake recovery and firmware handoff on disable and unload. Use only one fan controller during hardware tests.
 
 ## Delivery
 

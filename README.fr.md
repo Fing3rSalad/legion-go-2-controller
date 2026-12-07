@@ -62,6 +62,14 @@ L’isolation du gyro droit a été vérifiée dans Roboquest avec Steam Input e
 
 Le code de ce plugin a été écrit par OpenAI Codex. Fing3rSalad a défini les fonctionnalités, guidé le développement, testé le plugin sur sa Legion Go 2 et maintient ce dépôt.
 
+## Ventilateur
+
+Le contrôle du ventilateur est désactivé par défaut. Dans **Ventilateur → Contrôle du ventilateur → Réglages**, tu peux modifier la courbe commune ou attribuer une courbe à chacun des quatre modes de puissance. Les réglages incluent le choix entre paliers et interpolation, le lissage et une vitesse fixe. Les modifications prennent effet après **Appliquer**. Utilise un seul outil de ventilation à la fois. Désactiver l’interrupteur rend le contrôle au micrologiciel.
+
+Le moteur reprend du code GPLv3 de [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control), créé par Luke Cama (Rodpad), et du [fork de codingadventures](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist a contribué à la rétro-ingénierie du contrôleur embarqué. Cette intégration adapte le cycle de vie, la détection du réveil et la protection thermique.
+
+Le plugin combiné est distribué sous [GPLv3](LICENSE), avec la [notice MIT d’origine](LICENSE.MIT) et les notices des composants tiers. Le ZIP d’installation contient les sources correspondantes et les scripts de compilation.
+
 ## Construction
 
 npm ci --legacy-peer-deps

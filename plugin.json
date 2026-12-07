@@ -10,9 +10,10 @@
       "Legion Go 2",
       "Bazzite",
       "gyro",
+      "fan",
       "root"
     ],
-    "description": "Configure the Legion Go 2 virtual controller, gyro and buttons on Bazzite.",
+    "description": "Configure the Legion Go 2 virtual controller, gyro, buttons and fan on Bazzite.",
     "image": ""
   }
 }

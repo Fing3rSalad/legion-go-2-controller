@@ -6,6 +6,7 @@ import { useTranslation } from "./i18n";
 import type { MessageKey } from "./i18n";
 import { RgbSection, watchSteamRgb } from "./rgb";
 import { GyroTest, type Mode } from "./gyro-test";
+import { FanSection } from "./fan";
 type Button = "desktop" | "page";
 type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
@@ -312,7 +313,14 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
-    <RgbSection t={t} version="v0.6.4"/>
+    <RgbSection t={t}/>
+    <FanSection t={t}/>
+    <PanelSection>
+      <PanelSectionRow>
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.7.0</span>}
+          focusable={false} bottomSeparator="none"/>
+      </PanelSectionRow>
+    </PanelSection>
   </div>;
 }
 

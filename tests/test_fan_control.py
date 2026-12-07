@@ -1,0 +1,127 @@
+import logging
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+import fan_control
+import fan_logic
+
+
+class FanControlTests(unittest.TestCase):
+    def setUp(self):
+        settings_dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.temperature = 58
+        self.offset = 0
+        self.fan = fan_control.FanControl(
+            Path(settings_dir) / "fan-control.json", logging.getLogger(__name__),
+            fan_logic, lambda: self.offset, 1, Path(settings_dir) / "ownership.json",
+        )
+        self.fan.available = True
+        self.registers = {0xC683: 177, 0xC6C0: 0x08, 0xC6C1: 0x07}
+        self.writes = []
+        self.enterContext(patch.object(self.fan, "_ec", side_effect=self.ec))
+        self.sensor = self.enterContext(patch.object(self.fan, "_temperature", side_effect=lambda: self.temperature))
+        self.enterContext(patch.object(fan_control.os, "open", return_value=42))
+        self.enterContext(patch.object(fan_control.os, "close"))
+        self.enterContext(patch.object(fan_control.os, "O_NOFOLLOW", 0, create=True))
+        self.flock = Mock()
+        self.enterContext(patch.dict(sys.modules, {"fcntl": SimpleNamespace(
+            flock=self.flock, LOCK_EX=2, LOCK_NB=4,
+        )}))
+
+    def ec(self, _fd, register, value=None):
+        if value is None:
+            return self.registers.get(register, 0)
+        self.registers[register] = value
+        self.writes.append((register, value))
+
+    def override_rpm(self):
+        return self.registers.get(0xC6C8, 0) | (self.registers.get(0xC6C9, 0) << 8)
+
+    def test_idle_and_disable_without_touching_another_controller(self):
+        self.registers[0xC6C8] = 50
+        self.assertIsNone(self.fan.tick())
+        self.assertTrue(self.fan.update({"enabled": True})["conflict"])
+        self.fan.update({"enabled": False})
+        self.fan.close()
+        self.assertEqual(self.writes, [])
+
+    def test_fixed_mode_protection_and_shutdown(self):
+        self.fan.update({"enabled": True, "mode": "fixed", "fixedRpm": 1500})
+        self.assertEqual(self.override_rpm(), 1500)
+        self.temperature = 95
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 3800)
+        self.temperature = 101
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 5200)
+        self.fan.close()
+        self.assertEqual(self.override_rpm(), 0)
+
+    def test_sensor_loss_releases_and_can_recover(self):
+        self.fan.update({"enabled": True})
+        self.sensor.side_effect = OSError("Sensor disappeared")
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertTrue(self.fan.status()["fault"])
+        self.sensor.side_effect = None
+        self.sensor.return_value = 58
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 1800)
+
+    def test_short_resume_reapplies_the_same_target(self):
+        self.fan.update({"enabled": True})
+        self.writes.clear()
+        self.fan.tick()
+        self.assertEqual(self.writes, [])
+        self.offset = 2
+        self.registers.update({0xC6C8: 0, 0xC6C9: 0})
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 1800)
+
+    def test_power_profiles_and_invalid_curve(self):
+        points = [[0, 1500], [50, 2000], [65, 2300], [75, 2800], [85, 3200], [100, 4000]]
+        status = self.fan.update({"enabled": True, "curves": {"quiet": points}})
+        self.assertEqual(status["stats"]["target"], 1800)
+        self.registers[0xC683] = 178
+        self.fan.tick()
+        self.assertEqual(self.override_rpm(), 2000)
+        points = [[0, 1500], [50, 0], *points[2:]]
+        self.assertTrue(self.fan.update({"curves": {"quiet": points}})["failed"])
+        self.assertEqual(self.override_rpm(), 2000)
+        self.fan.update({"enabled": False})
+        self.assertEqual(self.override_rpm(), 0)
+
+    def test_handoff_after_forced_exit_recovers_known_override(self):
+        self.fan.ownership.write_text("[1800]")
+        self.registers.update({0xC6C8: 8, 0xC6C9: 7})
+        status = self.fan.update({"enabled": True, "mode": "fixed", "fixedRpm": 2500})
+        self.assertFalse(status["conflict"])
+        self.assertEqual(self.override_rpm(), 2500)
+        self.assertEqual(self.fan.ownership.read_text(), "[2500]")
+        self.fan.close()
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertFalse(self.fan.ownership.exists())
+
+    def test_disabled_start_recovers_partial_write(self):
+        self.fan.ownership.write_text("[8, 1800]")
+        self.registers[0xC6C8] = 8
+        self.assertIsNone(self.fan.tick())
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertFalse(self.fan.ownership.exists())
+
+    def test_live_owner_or_foreign_override_is_left_alone(self):
+        self.fan.ownership.write_text("[1800]")
+        self.registers.update({0xC6C8: 8, 0xC6C9: 7})
+        self.flock.side_effect = BlockingIOError
+        self.assertTrue(self.fan.update({"enabled": True})["conflict"])
+        self.assertEqual(self.writes, [])
+        self.assertTrue(self.fan.ownership.exists())
+        self.flock.side_effect = None
+        self.registers[0xC6C8] = 50
+        self.fan.tick()
+        self.assertTrue(self.fan.status()["conflict"])
+        self.assertEqual(self.writes, [])

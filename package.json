@@ -1,13 +1,13 @@
 {
   "name": "legion-go-2-controller",
-  "version": "0.6.4",
-  "description": "Controller, gyro and button configuration for Legion Go 2 on Bazzite",
+  "version": "0.7.0",
+  "description": "Controller and fan configuration for Legion Go 2 on Bazzite",
   "repository": "https://github.com/Fing3rSalad/legion-go-2-controller",
   "type": "module",
   "scripts": {
     "build": "rollup -c"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "dependencies": {
     "@decky/api": "1.1.3",
     "tslib": "^2.7.0"
