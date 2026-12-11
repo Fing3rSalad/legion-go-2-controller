@@ -27,6 +27,7 @@ fan_control = _load_sibling("fan_control")
 game_profiles = _load_sibling("game_profiles")
 native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
+steam_controller_filter = _load_sibling("steam_controller_filter")
 
 MODES = game_profiles.MODES
 
@@ -45,7 +46,9 @@ class Plugin:
         self.buttons = {}
         self.profiles = {}
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
-        if self.rgb.steam_supported:
+        self.steam_filter = (steam_controller_filter.SteamFilter(Path(decky.DECKY_USER_HOME))
+                             if self.rgb.steam_supported else None)
+        if self.steam_filter is not None:
             try:
                 ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
             except Exception as error:
@@ -147,7 +150,8 @@ class Plugin:
                 "oguiMessage": self.ogui_message, "gameId": self.game_id, "gameName": self.game_name,
                 "gameAmbiguous": self.game_ambiguous,
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
-                "profileMessage": self.profile_message}
+                "profileMessage": self.profile_message,
+                "steamFilterPending": bool(self.steam_filter and self.steam_filter.restart_pending())}
 
     async def set_active_game(self, app_id, name, ambiguous=False):
         game = game_profiles.app_id(app_id)
@@ -383,7 +387,10 @@ class Plugin:
     async def restart_steam(self):
         async with self.ogui_lock:
             try:
-                await self._ogui_call("restart_steam")
+                if self.steam_filter and self.steam_filter.restart_pending():
+                    await self._ogui_call("restart_steam", "controller_filter")
+                else:
+                    await self._ogui_call("restart_steam")
                 self._check_ogui_after_session_change()
                 self.ogui_message = "restartRequested"
             except Exception as error:

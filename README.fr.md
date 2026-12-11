@@ -48,7 +48,7 @@ La section **Manette virtuelle** affiche la cible exposée par InputPlumber. App
 
 La désinstallation de Legion Go 2 Controller retire l’extension et rétablit l’état d’origine des capteurs. Si les manettes sont éteintes, une tâche temporaire attend leur reconnexion pendant le démarrage en cours. OpenGamepadUI conserve la dernière manette virtuelle globale.
 
-Le plugin ajoute aussi la manette physique de la Legion Go 2 à la liste des périphériques ignorés par Steam, afin d’éviter les doublons en multijoueur local. Le changement prend effet à la prochaine relance de Steam. Après désinstallation, relance Steam pour retirer les entrées ajoutées par le plugin. Les entrées déjà présentes sont conservées.
+Le plugin ajoute aussi la manette physique de la Legion Go 2 à la liste des périphériques ignorés par Steam, afin d’éviter les doublons en multijoueur local. Si le filtre est en attente, utilise **Relancer Steam** en haut du plugin. Après désinstallation, relance Steam pour retirer les entrées ajoutées par le plugin. Les entrées déjà présentes sont conservées.
 
 La cible Xbox One Elite ne transmet pas de mouvement gyro. Le choix des capteurs est conservé et s’applique de nouveau avec Steam Deck ou DualSense Edge.
 

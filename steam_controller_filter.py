@@ -2,6 +2,7 @@
 
 import errno
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,11 +13,11 @@ import time
 
 if os.name == "posix":
     import fcntl
-    import syslog
 
 
 CONTROLLERS = ("17ef/61eb", "17ef/61ed")
 ENTRY = re.compile(rb'(?mi)^([\t ]*"controller_blacklist"[\t ]*")([^"\r\n]*)("[\t ]*)(\r?\n|$)')
+logger = logging.getLogger(__name__)
 
 
 def read_entry(data):
@@ -88,6 +89,20 @@ class SteamFilter:
         self.home = home
         self.config = home / ".local/share/Steam/config/config.vdf"
         self.record = self.config.with_name("legion-go-2-controller-filter.json")
+        self._status_stamp = None
+        self._restart_pending = False
+
+    def restart_pending(self):
+        try:
+            info = self.config.stat()
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+            if stamp != self._status_stamp:
+                _, ids = read_entry(self.config.read_bytes())
+                self._restart_pending = not set(CONTROLLERS).issubset(item.lower() for item in ids)
+                self._status_stamp = stamp
+        except (OSError, ValueError):
+            return False
+        return self._restart_pending
 
     def apply_if_closed(self, *, remove, plugin_dir=None):
         # Steam rewrites config.vdf when exiting. Return the PID to wait for if active.
@@ -125,8 +140,8 @@ class SteamFilter:
                 atomic_write(self.config, changed, self.config.stat().st_mode & 0o777)
             if remove:
                 self.record.unlink(missing_ok=True)
-            if updated != ids and os.name == "posix":
-                syslog.syslog(syslog.LOG_INFO, f"Legion Go 2 Steam controller filter {'removed' if remove else 'applied'}")
+            if updated != ids:
+                logger.info("Legion Go 2 Steam controller filter %s", "removed" if remove else "applied")
         return None
 
     def run(self, plugin_dir, *, remove):
@@ -154,7 +169,8 @@ class SteamFilter:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         SteamFilter(Path.home()).run(Path(sys.argv[2]), remove=sys.argv[1] == "remove")
     except (OSError, ValueError, TypeError) as error:
-        syslog.syslog(syslog.LOG_WARNING, f"Legion Go 2 Steam controller filter: {type(error).__name__}")
+        logger.warning("Legion Go 2 Steam controller filter: %s", type(error).__name__)

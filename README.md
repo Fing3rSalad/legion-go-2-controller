@@ -37,7 +37,7 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 
 Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
 
-The plugin also adds the physical Legion Go 2 controller to Steam’s ignore list to prevent duplicate players in local multiplayer. The change takes effect on the next Steam restart. After uninstalling, restart Steam to remove the entries added by the plugin. Existing entries are preserved.
+The plugin also adds the physical Legion Go 2 controller to Steam’s ignore list to prevent duplicate players in local multiplayer. If the filter is pending, use **Restart Steam** at the top of the plugin. After uninstalling, restart Steam to remove the entries added by the plugin. Existing entries are preserved.
 
 ## Game profiles
 

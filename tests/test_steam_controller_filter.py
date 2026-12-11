@@ -24,6 +24,16 @@ class SteamControllerFilterTests(unittest.TestCase):
     def ids(self):
         return read_entry(self.config.read_bytes())[1]
 
+    def test_restart_stays_pending_until_both_ids_are_present(self):
+        self.assertTrue(self.filter.restart_pending())
+        self.config.write_bytes(EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"17EF/61EB"\n}\n'))
+        self.assertTrue(self.filter.restart_pending())
+        self.filter.apply_if_closed(remove=False)
+        self.assertEqual(self.ids(), ["17EF/61EB", "17ef/61ed"])
+        self.assertFalse(self.filter.restart_pending())
+        self.filter.apply_if_closed(remove=True)
+        self.assertTrue(self.filter.restart_pending())
+
     def test_round_trip_removes_only_the_new_entry(self):
         self.filter.apply_if_closed(remove=False)
         self.assertEqual(self.ids(), list(CONTROLLERS))
@@ -101,17 +111,21 @@ class SteamControllerFilterTests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), EMPTY)
         self.assertFalse(self.filter.record.exists())
 
-    def test_removal_is_handed_to_systemd_under_the_steam_user(self):
+    def test_apply_and_removal_are_handed_to_systemd_under_the_steam_user(self):
         session = {"env": {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.home)},
                    "user": 1000, "group": 1000}
         with patch("ogui_bridge.os.geteuid", return_value=0, create=True), \
                 patch("ogui_bridge._session_user", return_value=session), \
                 patch("ogui_bridge.subprocess.run") as launch:
+            ogui_bridge.schedule_steam_filter("player", self.home)
             ogui_bridge.schedule_steam_filter("player", self.home, remove=True)
-        args = launch.call_args.args[0]
-        self.assertEqual(args[0], "/usr/bin/systemd-run")
-        self.assertIn("--uid=1000", args)
-        self.assertIn("--gid=1000", args)
-        self.assertIn(f"--setenv=HOME={self.home}", args)
-        self.assertIn("class SteamFilter:", args[-3])
-        self.assertEqual(args[-2], "remove")
+        self.assertEqual(launch.call_count, 2)
+        for action, call in zip(("ensure", "remove"), launch.call_args_list):
+            with self.subTest(action=action):
+                args = call.args[0]
+                self.assertEqual(args[0], "/usr/bin/systemd-run")
+                self.assertIn("--uid=1000", args)
+                self.assertIn("--gid=1000", args)
+                self.assertIn(f"--setenv=HOME={self.home}", args)
+                self.assertIn("class SteamFilter:", args[-3])
+                self.assertEqual(args[-2], action)

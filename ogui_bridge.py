@@ -59,19 +59,21 @@ def schedule_removal(username, user_home):
 
 def schedule_steam_filter(username, user_home, *, remove=False):
     script = Path(__file__).resolve().with_name("steam_controller_filter.py")
-    if not remove or os.geteuid() != 0:
-        _schedule_user_task(username, user_home, script, "remove" if remove else "ensure", str(script.parent))
+    action = "remove" if remove else "ensure"
+    if os.geteuid() != 0:
+        _schedule_user_task(username, user_home, script, action, str(script.parent))
         return
 
-    # Decky can kill the plugin and its subprocesses during uninstall.
-    # Hand removal to PID 1, but keep the worker under the Steam user's UID.
+    # Keep both workers outside Decky's service so they can wait for Steam
+    # to close even if Decky stops during a session change or uninstall.
     session = _session_user(username, user_home)
+    description = "Remove" if remove else "Apply"
     subprocess.run(
         ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
-         "--description=Remove Legion Go 2 Steam controller filter",
+         f"--description={description} Legion Go 2 Steam controller filter",
          f"--uid={session['user']}", f"--gid={session['group']}",
          *(f"--setenv={key}={value}" for key, value in session["env"].items()),
-         "/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), "remove", str(script.parent)],
+         "/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), action, str(script.parent)],
         check=True, timeout=3,
     )
 
@@ -143,8 +145,8 @@ class Bridge:
             self._replace(self.archive, self.bundle.read_bytes())
         return self.status()
 
-    def restart_steam(self):
-        if self.status()["state"] != "waiting":
+    def restart_steam(self, reason=""):
+        if reason != "controller_filter" and self.status()["state"] != "waiting":
             raise RuntimeError("La relance est disponible quand l’extension attend son chargement.")
         steam_dir = Path.home() / ".steam"
         try:

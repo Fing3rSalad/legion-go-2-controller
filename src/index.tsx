@@ -11,7 +11,7 @@ import { watchActiveGame, type Button, type Controller } from "./game-profile";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string};
-type PluginStatus = Status & ProfileStatus;
+type PluginStatus = Status & ProfileStatus & {steamFilterPending: boolean};
 const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
 const installOgui = callable<[],PluginStatus>("install_ogui_extension");
 const restartSteam = callable<[],PluginStatus>("restart_steam");
@@ -227,7 +227,22 @@ function Content() {
   }, [gameId, gameAmbiguous, profileEnabled]);
   const applyButton = (button: Button, key: string) => invoke(
     () => profileGame ? updateGameProfile(profileGame, button, key) : setButton(button, key));
+  const filterPending = status?.steamFilterPending;
+  const restartSteamButton = <PanelSectionRow>
+    <ButtonItem layout="below" disabled={busy} onClick={() => showModal(
+      <ConfirmModal strTitle={t("restartSteam")}
+        strDescription={t("restartConfirm")}
+        strOKButtonText={t("restartSteam")} strCancelButtonText={t("cancel")}
+        onOK={() => void invoke(restartSteam)}/>
+    )}>{t("restartSteam")}</ButtonItem>
+  </PanelSectionRow>;
+  const restartMessage = status?.oguiMessage &&
+    <PanelSectionRow><div>{statusText(status.oguiMessage)}</div></PanelSectionRow>;
   return <div style={{paddingTop:12}}>
+    {filterPending && <PanelSection>
+      {restartSteamButton}
+      {restartMessage}
+    </PanelSection>}
     {gameAmbiguous && <PanelSection>
       <PanelSectionRow><Field description={t("gameProfileAmbiguous")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
@@ -266,15 +281,8 @@ function Content() {
         <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(installOgui)}>
           {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
         </ButtonItem></PanelSectionRow>}
-      {oguiState === "waiting" && <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy} onClick={() => showModal(
-          <ConfirmModal strTitle={t("restartSteam")}
-            strDescription={t("restartConfirm")}
-            strOKButtonText={t("restartSteam")} strCancelButtonText={t("cancel")}
-            onOK={() => void invoke(restartSteam)}/>
-        )}>{t("restartSteam")}</ButtonItem>
-      </PanelSectionRow>}
-      {status?.oguiMessage && <PanelSectionRow><div>{statusText(status.oguiMessage)}</div></PanelSectionRow>}
+      {!filterPending && oguiState === "waiting" && restartSteamButton}
+      {!filterPending && restartMessage}
       {!status?.gameId && status?.profileMessage && <PanelSectionRow>
         <Field description={statusText(status.profileMessage)} focusable={false}/>
       </PanelSectionRow>}
@@ -326,7 +334,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.3</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.4</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
