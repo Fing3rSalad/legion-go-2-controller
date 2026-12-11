@@ -4,6 +4,7 @@
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import stat
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -20,8 +21,11 @@ SOURCES = (
     "button_keys.py",
     "fan_control.py",
     "fan_logic.py",
+    "game_profiles.py",
+    "handle_gyro.py",
     "joystick_rgb.py",
     "main.py",
+    "native_gyro.py",
     "ogui_bridge.py",
     "ogui-extension/plugin.json",
     "ogui-extension/plugin.gd",
@@ -33,6 +37,7 @@ SOURCES = (
     "relay.py",
     "rollup.config.js",
     "src/fan.tsx",
+    "src/game-profile.tsx",
     "src/gyro-test.tsx",
     "src/i18n.ts",
     "src/index.tsx",
@@ -57,11 +62,17 @@ def package():
         raise SystemExit("Required files are missing. Run npm run build first.")
 
     extension = BytesIO()
+    extension_source = ROOT / "ogui-extension"
+    extension_version = json.loads((extension_source / "plugin.json").read_text(encoding="utf-8"))["plugin.version"]
+    declared_version = re.search(r'^const EXTENSION_VERSION := "([^"]+)"$',
+                                 (extension_source / "plugin.gd").read_text(encoding="utf-8"), re.MULTILINE)
+    if not declared_version or declared_version[1] != extension_version:
+        raise SystemExit("OpenGamepadUI manifest and script versions do not match.")
     with ZipFile(extension, "w", ZIP_DEFLATED) as archive:
         for name in ("plugin.json", "plugin.gd"):
             archive.writestr(
                 ZipInfo(f"plugins/legion-gyro-ogui/{name}"),
-                (ROOT / "ogui-extension" / name).read_bytes(),
+                (extension_source / name).read_bytes(),
                 compress_type=ZIP_DEFLATED,
             )
 

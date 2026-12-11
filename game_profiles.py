@@ -1,0 +1,42 @@
+"""Validation and storage format for Steam app-specific controller settings."""
+
+MODES = {"native", "left", "right", "both"}
+CONTROLLERS = {"", "xbox-elite", "ds5-edge", "deck-uhid"}
+
+
+def app_id(value):
+    if type(value) is int and 0 < value <= 0xFFFFFFFF:
+        return str(value)
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 10:
+        return app_id(int(value))
+    return None
+
+
+def profile(value, button_keys):
+    if not isinstance(value, dict):
+        return None
+    mode, controller, buttons = (value.get(key) for key in ("mode", "controller", "buttons"))
+    enabled = value.get("enabled", True)
+    if not isinstance(mode, str) or mode not in MODES:
+        return None
+    if not isinstance(controller, str) or controller not in CONTROLLERS:
+        return None
+    if not isinstance(buttons, dict) or type(enabled) is not bool:
+        return None
+    mappings = button_keys.configured_keys(buttons)
+    if mappings != buttons:
+        return None
+    settings = {"mode": mode, "controller": controller, "buttons": mappings}
+    if not enabled:
+        settings["enabled"] = False
+    return settings
+
+
+def load(values, button_keys):
+    result = {}
+    if isinstance(values, dict):
+        for key, value in values.items():
+            game, settings = app_id(key), profile(value, button_keys)
+            if game and settings:
+                result[game] = settings
+    return result

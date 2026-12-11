@@ -57,14 +57,12 @@ export function watchSteamRgb() {
 }
 
 async function readRgb(fresh = false): Promise<RgbStatus> {
-  const driver = await readDriver();
-  const steam = (driver.available || driver.steamSupported) && await readSteamRings(fresh);
-  return steam ? {...driver, ...steamRgbSettings(steam), available:true} : driver;
+  const steam = await readSteamRings(fresh);
+  return steam ? {...steamRgbSettings(steam), available:true, failed:false} : readDriver();
 }
 
 async function setRgb(changes: RgbChanges): Promise<RgbStatus> {
-  const driver = await readDriver();
-  const steam = (driver.available || driver.steamSupported) && await readSteamRings(true);
+  const steam = await readSteamRings(true);
   if (!steam) return setDriver(changes);
   try {
     await applySteamRgb(steam, changes);

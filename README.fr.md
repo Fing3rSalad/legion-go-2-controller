@@ -1,6 +1,6 @@
 # Legion Go 2 Controller
 
-Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, avec InputPlumber 0.84 et les cibles Steam Deck Controller (deck-uhid) ou DualSense Edge (ds5-edge). Le relais a été testé avec les deux, y compris sans Steam Input en mode DualSense Edge. Non destiné à la Legion Go 1 ni à HHD.
+Plugin Decky indépendant pour la Legion Go 2 sous Bazzite. Il permet de choisir les capteurs de mouvement, la manette virtuelle et les actions des boutons supplémentaires, ainsi que de régler l’éclairage des joysticks et la ventilation.
 
 L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
 
@@ -15,22 +15,26 @@ Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les au
 
 L’extension OpenGamepadUI facultative permet de choisir la manette virtuelle. Elle est retirée lors de la désinstallation de Legion Go 2 Controller dans Decky.
 
-Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom dans Decky, puis installer le ZIP **Legion Go 2 Controller**. Le nouveau package utilise le même dossier de réglages et reprend la calibration existante. Si l’extension OGUI a été retirée pendant la transition, utiliser **Installer l’extension OGUI** puis **Relancer Steam**.
+Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom dans Decky, puis installer le ZIP **Legion Go 2 Controller**. Le ZIP utilise le même dossier de réglages. Si l’extension OGUI a été retirée pendant la transition, utiliser **Installer l’extension OGUI** puis **Relancer Steam**.
 
 1. Dans le mode Jeu de Steam, ouvrir Decky Loader.
 2. Dans les paramètres Decky, activer le mode développeur puis ouvrir l'onglet Développeur.
 3. Choisir Install Plugin from ZIP puis sélectionner l'archive entière (ne pas décompresser).
 4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Défaut, Droite, Gauche et Les deux.
-5. Pour la première calibration, poser les deux contrôleurs : 5 secondes de préparation, 3 secondes de mesure.
-6. Dans **Gyroscope**, choisir **Tester** pour ouvrir l’aperçu 3D. Quand les manettes sont détachées, l’animation suit la source sélectionnée. Les trois barres affichent les valeurs envoyées par le relais à la manette virtuelle. Le réglage Défaut restaure le routage d’origine.
+5. Avec une cible Steam Deck ou DualSense Edge, choisir **Tester** dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Défaut** rétablit l’état d’origine des capteurs.
 
-Les préférences et la calibration sont conservées. Après une déconnexion en cours de jeu, le relais attend le retour du périphérique puis reprend avec la calibration enregistrée. Si OpenGamepadUI recharge son profil, le relais réapplique les règles IMU à ce profil. La reprise au démarrage de Decky est désactivée par défaut.
+Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber continue de transmettre le mouvement à la manette virtuelle. Le choix global est réappliqué automatiquement au démarrage et le plugin attend le retour des manettes après une déconnexion.
+
+## Profils par jeu
+
+Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro et de boutons gauches sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
+
+Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
 
 ## Boutons du contrôleur gauche
 
 Les menus Desktop (haut) et Page (bas) proposent F1 à F12, Inser, Fin, Échap, Tab et Par défaut. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir les actions d’origine, sélectionner Par défaut pour chaque bouton.
-Le plugin nécessite les droits root (flag Decky root) pour accéder au périphérique HID en lecture et au bus système.
-Le plugin applique les réglages à l’exécution sans modifier les pilotes, le firmware ni les services système. Éviter de lancer une autre instance du relais en parallèle.
+Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
 
 ## RGB des joysticks
 
@@ -42,21 +46,13 @@ La détection de sortie de veille est adaptée de [LegionGo2Companion](https://g
 
 La section **Manette virtuelle** affiche la cible exposée par InputPlumber. Appuie sur **Installer l’extension OGUI**, puis sur **Relancer Steam**. Confirme pour fermer Steam et les jeux ouverts. Steam revient ensuite en mode Jeu. Lorsque l’extension répond, le curseur permet de choisir Xbox One Elite, DualSense Edge ou Steam Deck. OpenGamepadUI enregistre ce choix global et conserve les préférences propres à chaque jeu. Utilise OpenGamepadUI pour choisir d’autres types ou pour désactiver ou désinstaller l’extension.
 
-La désinstallation de Legion Go 2 Controller entraîne le retrait de l’extension après quelques secondes. OpenGamepadUI conserve le dernier type de manette choisi. Une extension chargée par la v0.4.5 disparaît du menu OGUI à la prochaine relance du mode Jeu.
+La désinstallation de Legion Go 2 Controller retire l’extension et rétablit l’état d’origine des capteurs. Si les manettes sont éteintes, une tâche temporaire attend leur reconnexion pendant le démarrage en cours. OpenGamepadUI conserve la dernière manette virtuelle globale.
 
-Xbox Elite suspend le relais. En revenant à une cible compatible, comme Steam Deck ou DualSense Edge, le relais reprend la sélection précédente s’il était actif.
-
-## Fonctionnement
-
-Les boutons, sticks et autres événements restent traités par InputPlumber. Le relais ajoute six règles IMU au profil actif pour écarter les événements natifs, puis injecte le gyro et l’accéléromètre sélectionnés comme événements Center, avec la variante D-Bus ad. Le roulis contribue à la visée quand la manette est attachée. Une manette détachée utilise le tangage et le lacet. En mode « Les deux », les mesures corrigées ont le même poids. Le mode Défaut restaure le profil d’origine.
-
-Le profil d’origine est journalisé dans `/run` et restauré à l’arrêt. Si le relais a été interrompu brutalement, le mode Défaut restaure le profil temporaire que le plugin possède encore. Les profils qui définissent les manettes virtuelles ou contiennent déjà des règles IMU nécessitent de revenir à un profil OpenGamepadUI compatible.
+La cible Xbox One Elite ne transmet pas de mouvement gyro. Le choix des capteurs est conservé et s’applique de nouveau avec Steam Deck ou DualSense Edge.
 
 ## Dépannage
 
 Le plugin ne remplace pas un profil Steam Input, et il nécessite une cible virtuelle exposant le gyro. En mode Bureau, si InputPlumber a sélectionné une cible Xbox à la place du contrôleur Steam Deck, restaurer deck-uhid d'abord. Tester avec Steam Input pour deck-uhid, ou sans Steam Input pour la DualSense Edge. Le serveur DSU n'est pas nécessaire; si un service DSU tourne indépendamment, ce plugin n'est pas prévu pour modifier ses données.
-
-L’isolation du gyro droit a été vérifiée dans Roboquest avec Steam Input et dans Super Mario Odyssey sans Steam Input, y compris après reconnexion des manettes et sortie de veille.
 
 ## Crédits
 
@@ -72,7 +68,10 @@ Le plugin combiné est distribué sous [GPLv3](LICENSE), avec la [notice MIT d�
 
 ## Construction
 
+```sh
 npm ci --legacy-peer-deps
 npm run build
+python3 package_release.py
+```
 
-Le protocole HID utilise les offsets documentés par le projet LegionGo2Companion; implémentation indépendante, conversion contrôlée par mesures de calibration natives.
+Le ZIP d’installation se trouve dans `build/`. Le testeur du gyro utilise les offsets HID documentés par [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).

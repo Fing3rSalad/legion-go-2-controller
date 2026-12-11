@@ -7,18 +7,19 @@ import type { MessageKey } from "./i18n";
 import { RgbSection, watchSteamRgb } from "./rgb";
 import { GyroTest, type Mode } from "./gyro-test";
 import { FanSection } from "./fan";
-type Button = "desktop" | "page";
-type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
+import { watchActiveGame, type Button, type Controller } from "./game-profile";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
-type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; auto: boolean; calibrated: boolean; running: boolean; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
-const getStatus = callable<[refreshOgui: boolean],Status>("get_status");
-const installOgui = callable<[],Status>("install_ogui_extension");
-const restartSteam = callable<[],Status>("restart_steam");
-const setController = callable<[Controller],Status>("set_controller");
-const setMode = callable<[Mode],Status>("set_mode");
-const setButton = callable<[Button,string],Status>("set_button");
-const calibrate = callable<[],Status>("recalibrate");
-const setAuto = callable<[boolean],Status>("set_auto");
+type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
+type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string};
+type PluginStatus = Status & ProfileStatus;
+const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
+const installOgui = callable<[],PluginStatus>("install_ogui_extension");
+const restartSteam = callable<[],PluginStatus>("restart_steam");
+const setController = callable<[Controller],PluginStatus>("set_controller");
+const setMode = callable<[Mode],PluginStatus>("set_mode");
+const setButton = callable<[Button,string],PluginStatus>("set_button");
+const updateGameProfile = callable<[string, Button | "controller" | "mode", string],PluginStatus>("update_game_profile");
+const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const controllers: {label: string; short: string; data: Controller; icon: string}[] = [
   {label:"Xbox One Elite", short:"Xbox", data:"xbox-elite", icon:"xboxelite.png"},
   {label:"DualSense Edge", short:"Edge", data:"ds5-edge", icon:"ps5.png"},
@@ -125,12 +126,11 @@ const controllerNotches = controllers.map((option, index) => ({
 
 function Content() {
   const { t, statusText } = useTranslation();
-  const [status,setStatus] = useState<Status>();
+  const [status,setStatus] = useState<PluginStatus>();
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState<"read" | "action">();
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
-  const [calibrationRequested,setCalibrationRequested] = useState(false);
   const firstStatus = useRef(true);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
   const buttonActions = [
@@ -164,7 +164,7 @@ function Content() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   },[busy]);
-  const invoke = useCallback(async (fn:()=>Promise<Status>) => {
+  const invoke = useCallback(async (fn:()=>Promise<PluginStatus>) => {
     setBusy(true);setFailure(undefined);
     try {setStatus(await fn());}
     catch(error){
@@ -175,30 +175,27 @@ function Content() {
   },[]);
   const gyroMode = status?.mode;
   const xbox = status?.target === "xbox-elite";
-  const calibrationInProgress = status?.state === "calibration";
-  const showCalibrationHelp = calibrationRequested && (busy || status?.state === "starting");
-  const calibrationDescription = calibrationRequested && calibrationInProgress ? statusText(status?.message)
-    : showCalibrationHelp ? t("calibrationHelp") : undefined;
   const gyroConfirmation = ["nativeActive", "nativeRestored", "rightActive", "leftActive", "bothActive"]
     .includes(status?.message ?? "");
   const gyroMessage = failure ? t("requestFailed") : gyroPreview ? t("applyingGyro") :
-    xbox ? t("xboxUnavailable") : !status ? t("inputConnecting") :
-    gyroConfirmation || calibrationDescription ? "" : statusText(status.message);
+    !status ? t("inputConnecting") :
+    xbox || gyroConfirmation ? "" : statusText(status.message);
   const oguiState = status?.ogui.state ?? "checking";
-  const controllerMode = controllers.find(option => option.data === (status?.ogui.preferred || status?.target))?.data;
+  const gameId = status?.gameId;
+  const gameAmbiguous = status?.gameAmbiguous ?? false;
+  const inputsLocked = busy || gameAmbiguous;
+  const profileEnabled = status?.profileEnabled ?? false;
+  const profileGame = profileEnabled ? gameId : null;
+  const controllerMode = controllers.find(option => option.data ===
+    (profileEnabled ? status?.target : status?.ogui.preferred || status?.target))?.data;
   const currentController = controllers.find(option => option.data === (controllerPreview ?? controllerMode));
   const activeControllerName = status?.targetName || t(status ? "controllerMissing" : "detecting");
-  const controllerMismatch = status?.targetName && status.ogui.preferred
+  const controllerMismatch = !profileEnabled && status?.targetName && status.ogui.preferred
     && status.target !== status.ogui.preferred;
   const help = oguiHelp[oguiState];
   useEffect(() => {
-    if (calibrationRequested && !busy && status?.state !== "starting" && !calibrationInProgress) {
-      setCalibrationRequested(false);
-    }
-  }, [calibrationRequested, busy, status?.state, calibrationInProgress]);
-  useEffect(() => {
-    if (busy) return;
-    let apply: () => Promise<Status>;
+    if (inputsLocked) return;
+    let apply: () => Promise<PluginStatus>;
     let clear: () => void;
     if (controllerPreview) {
       clear = () => setControllerPreview(undefined);
@@ -206,14 +203,14 @@ function Content() {
         clear();
         return;
       }
-      apply = () => setController(controllerPreview);
+      apply = () => profileGame ? updateGameProfile(profileGame, "controller", controllerPreview) : setController(controllerPreview);
     } else if (gyroPreview) {
       clear = () => setGyroPreview(undefined);
       if (gyroPreview === gyroMode || xbox) {
         clear();
         return;
       }
-      apply = () => setMode(gyroPreview);
+      apply = () => profileGame ? updateGameProfile(profileGame, "mode", gyroPreview) : setMode(gyroPreview);
     } else {
       return;
     }
@@ -222,8 +219,26 @@ function Content() {
       void invoke(apply).finally(clear);
     }, 350);
     return () => clearTimeout(timer);
-  },[busy, controllerMode, controllerPreview, gyroMode, gyroPreview, invoke, oguiState, xbox]);
+  },[controllerMode, controllerPreview, gameId, gyroMode, gyroPreview, inputsLocked, invoke, oguiState, profileGame, xbox]);
+  // A queued slider change belongs to the settings that were active when it was made.
+  useEffect(() => {
+    setControllerPreview(undefined);
+    setGyroPreview(undefined);
+  }, [gameId, gameAmbiguous, profileEnabled]);
+  const applyButton = (button: Button, key: string) => invoke(
+    () => profileGame ? updateGameProfile(profileGame, button, key) : setButton(button, key));
   return <div style={{paddingTop:12}}>
+    {gameAmbiguous && <PanelSection>
+      <PanelSectionRow><Field description={t("gameProfileAmbiguous")} focusable={false}/></PanelSectionRow>
+    </PanelSection>}
+    {status && gameId && <PanelSection>
+      <PanelSectionRow>
+        <ToggleField label={t("useGameProfile")} description={status.gameName || gameId} checked={profileEnabled}
+          disabled={busy || !!controllerPreview || !!gyroPreview}
+          onChange={enabled => invoke(() => setGameProfileEnabled(gameId, enabled))}/>
+      </PanelSectionRow>
+      {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
+    </PanelSection>}
     <PanelSection title={t("virtualController")}>
       {oguiState === "ready" ? <PanelSectionRow>
         <IconSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
@@ -231,10 +246,10 @@ function Content() {
           description={controllerPreview ? t("controllerApplying")
             : controllerMismatch ? `${t("activeController")} · ${activeControllerName}` : undefined}
           value={controllers.findIndex(option => option.data === (currentController?.data ?? fallbackController))}
-          notchLabels={controllerNotches} disabled={busy}
+          notchLabels={controllerNotches} disabled={inputsLocked}
           onChange={value => {
             const option = controllers[value];
-            if (option && !busy) {
+            if (option && !inputsLocked) {
               setControllerPreview(option.data === controllerMode ? undefined : option.data);
             }
           }}
@@ -243,7 +258,8 @@ function Content() {
         <Field label={activeControllerName} description={help ? t(help) : undefined} focusable={false}/>
       </PanelSectionRow>}
       {oguiState === "ready" && !controllerMode && !controllerPreview &&
-        <PanelSectionRow><ButtonItem disabled={busy} onClick={() => invoke(() => setController(fallbackController))}>
+        <PanelSectionRow><ButtonItem disabled={inputsLocked} onClick={() => invoke(
+          () => profileGame ? updateGameProfile(profileGame, "controller", fallbackController) : setController(fallbackController))}>
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
       {(oguiState === "missing" || oguiState === "update") &&
@@ -251,7 +267,7 @@ function Content() {
           {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
         </ButtonItem></PanelSectionRow>}
       {oguiState === "waiting" && <PanelSectionRow>
-        <ButtonItem disabled={busy} onClick={() => showModal(
+        <ButtonItem layout="below" disabled={busy} onClick={() => showModal(
           <ConfirmModal strTitle={t("restartSteam")}
             strDescription={t("restartConfirm")}
             strOKButtonText={t("restartSteam")} strCancelButtonText={t("cancel")}
@@ -259,55 +275,48 @@ function Content() {
         )}>{t("restartSteam")}</ButtonItem>
       </PanelSectionRow>}
       {status?.oguiMessage && <PanelSectionRow><div>{statusText(status.oguiMessage)}</div></PanelSectionRow>}
+      {!status?.gameId && status?.profileMessage && <PanelSectionRow>
+        <Field description={statusText(status.profileMessage)} focusable={false}/>
+      </PanelSectionRow>}
     </PanelSection>
     <PanelSection title={t("gyro")}>
       <PanelSectionRow>
         <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
           value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
-          notchLabels={gyroNotches} disabled={busy || xbox || !status}
-          bottomSeparator={gyroMessage ? "none" : "standard"}
+          notchLabels={gyroNotches} disabled={inputsLocked || xbox || !status}
+          bottomSeparator={gyroMessage || xbox ? "none" : "standard"}
           onChange={value => {
             const option = modes[value];
-            if (option && !busy && !xbox) {
+            if (option && !inputsLocked && !xbox) {
               setGyroPreview(option.data === gyroMode ? undefined : option.data);
             }
           }}
         />
       </PanelSectionRow>
       {gyroMessage && <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>}
-      {xbox && gyroMode !== "native" &&
-        <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(()=>setMode("native"))}>{t("gyroDefault")}</ButtonItem></PanelSectionRow>}
-      {status && !xbox && status.mode !== "native" && ["stopped", "error"].includes(status.state) &&
-        <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={()=>invoke(()=>setMode(status.mode))}>{t("relayRestart")}</ButtonItem></PanelSectionRow>}
-      <PanelSectionRow>
+      {xbox && <PanelSectionRow>
+        <Field description={t("xboxUnavailable")} focusable={false} bottomSeparator="standard"/>
+      </PanelSectionRow>}
+      {status && !xbox && status.mode !== "native" && status.state === "error" &&
+        <PanelSectionRow><ButtonItem layout="below" disabled={inputsLocked} onClick={()=>invoke(
+          () => profileGame ? updateGameProfile(profileGame, "mode", status.mode) : setMode(status.mode))}>{t("reapplyNativeGyro")}</ButtonItem></PanelSectionRow>}
+      {!xbox && <PanelSectionRow>
         <ButtonItem layout="below" disabled={busy || !status}
-          onClick={() => showModal(<GyroTest t={t} mode={xbox ? "native" : gyroMode ?? "native"}/>)}>
+          onClick={() => showModal(<GyroTest t={t} mode={gyroMode ?? "native"}/>)}>
           {t("gyroTestButton")}
         </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy || xbox || status?.mode==="native" || !status || calibrationInProgress || showCalibrationHelp}
-          description={calibrationDescription} onClick={() => {
-            setCalibrationRequested(true);
-            return invoke(calibrate);
-          }}>
-          {t("recalibrate")}
-        </ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <ToggleField label={t("autoResume")} checked={status?.auto ?? false} disabled={busy || !status} onChange={(v)=>invoke(()=>setAuto(v))}/>
-      </PanelSectionRow>
+      </PanelSectionRow>}
     </PanelSection>
     <PanelSection title={t("leftButtons")}>
       <PanelSectionRow>
         <DropdownItem label={t("desktop")} rgOptions={buttonActions}
-          selectedOption={status?.buttons?.desktop ?? "default"} disabled={busy || !status}
-          onChange={option=>invoke(()=>setButton("desktop",option.data))}/>
+          selectedOption={status?.buttons?.desktop ?? "default"} disabled={inputsLocked || !status}
+          onChange={option=>applyButton("desktop",option.data)}/>
       </PanelSectionRow>
       <PanelSectionRow>
         <DropdownItem label={t("page")} description={t("pageHelp")}
-          rgOptions={buttonActions} selectedOption={status?.buttons?.page ?? "default"} disabled={busy || !status}
-          onChange={option=>invoke(()=>setButton("page",option.data))}/>
+          rgOptions={buttonActions} selectedOption={status?.buttons?.page ?? "default"} disabled={inputsLocked || !status}
+          onChange={option=>applyButton("page",option.data)}/>
       </PanelSectionRow>
       {status?.buttonMessage && <PanelSectionRow><div>{statusText(status.buttonMessage)}</div></PanelSectionRow>}
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
@@ -317,17 +326,21 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.7.0</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
   </div>;
 }
 
-export default definePlugin(() => ({
-  name: "Legion Go 2 Controller",
-  titleView: <ControllerTitle/>,
-  content: <Content/>,
-  icon: <LegionGoIcon/>,
-  onDismount: watchSteamRgb(),
-}));
+export default definePlugin(() => {
+  const stopRgb = watchSteamRgb();
+  const stopProfiles = watchActiveGame();
+  return {
+    name: "Legion Go 2 Controller",
+    titleView: <ControllerTitle/>,
+    content: <Content/>,
+    icon: <LegionGoIcon/>,
+    onDismount: () => { stopProfiles(); stopRgb(); },
+  };
+});

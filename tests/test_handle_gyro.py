@@ -1,0 +1,124 @@
+import errno
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from handle_gyro import HandleGyro, HandlesUnavailable, read_switch, write_switch
+
+
+class HandleGyroTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.driver = root / "driver"
+        self.journal = root / "journal.json"
+        self.gyro = HandleGyro(self.save, self.journal, self.driver)
+        self.device = self.make_device("attached")
+        self.enterContext(patch("handle_gyro.handle_switches", side_effect=lambda _: self.switches()))
+
+    def switches(self):
+        return {side: self.device / f"{side}_handle" / "imu_enabled" for side in ("left", "right")}
+
+    @staticmethod
+    def save(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+
+    def make_device(self, name):
+        device = self.driver / name
+        for side in ("left", "right"):
+            handle = device / f"{side}_handle"
+            handle.mkdir(parents=True)
+            (handle / "imu_enabled").write_text("true\n")
+        return device
+
+    def state(self):
+        return tuple(read_switch(path) for path in self.switches().values())
+
+    def test_selects_sides_and_restores_original_values_after_restart(self):
+        write_switch(self.device / "right_handle" / "imu_enabled", False)
+        self.gyro.apply("right")
+        self.assertEqual(self.state(), (False, True))
+        self.gyro.apply("left")
+        self.assertEqual(self.state(), (True, False))
+        self.gyro.apply("both")
+        self.assertEqual(self.state(), (True, True))
+        HandleGyro(self.save, self.journal, self.driver).apply("native")
+        self.assertEqual(self.state(), (True, False))
+        self.assertFalse(self.journal.exists())
+
+    def test_reapplies_after_discovery_returns_new_handles(self):
+        self.gyro.apply("right")
+        self.device = self.make_device("detached")
+        self.gyro.apply("right")
+        self.assertEqual(self.state(), (False, True))
+        self.gyro.apply("native")
+        self.assertEqual(self.state(), (True, True))
+
+    def test_confirmed_mode_avoids_driver_reads_until_resume(self):
+        offset = 0.0
+        self.gyro.suspend_offset = lambda: offset
+        self.gyro.apply("right")
+        with patch("handle_gyro.read_switch", wraps=read_switch) as read:
+            self.gyro.apply("right")
+            read.assert_not_called()
+            write_switch(self.switches()["left"], True)
+            offset += 3
+            self.gyro.apply("right")
+            read.assert_called()
+        self.assertEqual(self.state(), (False, True))
+
+    def test_retries_a_driver_read_timeout(self):
+        with patch.object(Path, "read_text", side_effect=[OSError(errno.ETIMEDOUT, "Timeout"), "true\n"]):
+            self.assertTrue(read_switch(self.switches()["right"]))
+
+    def test_waits_until_handle_state_is_known_then_reapplies_the_mode(self):
+        self.gyro.apply("right")
+        self.device = self.make_device("waking")
+        left = self.switches()["left"]
+        left.write_text("unknown\n")
+        with self.assertRaises(HandlesUnavailable):
+            self.gyro.apply("right")
+        left.write_text("true\n")
+        self.gyro.apply("right")
+        self.assertEqual(self.state(), (False, True))
+
+    def test_deferred_restore_waits_for_usable_sensors(self):
+        self.gyro.apply("right")
+        left = self.switches()["left"]
+        left.write_text("unknown\n")
+        with patch.object(self.gyro, "_exclusive", side_effect=AssertionError("Must not wait for the HID lock")), \
+                patch("handle_gyro.subprocess.run") as start:
+            self.gyro.schedule_restore()
+        command = start.call_args.args[0]
+        token = command[-1]
+        self.assertIn("systemd-run", command[0])
+        self.assertEqual(self.gyro.pending.read_text(), token)
+        with patch("handle_gyro.time.sleep", side_effect=lambda _: left.write_text("false\n")):
+            self.gyro.restore_when_ready(token)
+        self.assertEqual(self.state(), (True, True))
+        self.assertFalse(self.journal.exists())
+        self.assertFalse(self.gyro.pending.exists())
+
+    def test_new_owner_cancels_the_old_deferred_restore(self):
+        self.gyro.apply("right")
+        self.gyro.pending.write_text("old")
+        HandleGyro(self.save, self.journal, self.driver).apply("left")
+        self.gyro.restore_when_ready("old")
+        self.assertEqual(self.state(), (True, False))
+        self.assertTrue(self.journal.exists())
+
+    def test_rolls_back_first_write_if_second_write_fails(self):
+        right = self.device / "right_handle" / "imu_enabled"
+        left = self.device / "left_handle" / "imu_enabled"
+        write_switch(right, False)
+
+        def fail_left(path, enabled):
+            if path == left:
+                raise OSError("Disconnected")
+            write_switch(path, enabled)
+
+        with patch("handle_gyro.write_switch", side_effect=fail_left):
+            with self.assertRaises(OSError):
+                self.gyro.apply("right")
+        self.assertEqual(self.state(), (True, False))

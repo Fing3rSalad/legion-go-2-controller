@@ -5,6 +5,16 @@ type Translations = readonly [english: string, french: string, german: string, s
 const index = { en: 0, fr: 1, de: 2, es: 3 } as const;
 
 const catalog = {
+  reapplyNativeGyro: ["Reapply gyro setting", "Réappliquer le réglage gyro", "Gyro-Einstellung erneut anwenden", "Volver a aplicar el ajuste del giroscopio"],
+  useGameProfile: ["Use a game profile", "Utiliser un profil de jeu", "Spielprofil verwenden", "Usar un perfil de juego"],
+  gameProfileAmbiguous: [
+    "Multiple games are running. Close the other games to edit controller settings.",
+    "Plusieurs jeux sont ouverts. Ferme les autres jeux pour modifier les réglages de la manette.",
+    "Mehrere Spiele laufen. Schließe die anderen Spiele, um die Controller-Einstellungen zu ändern.",
+    "Hay varios juegos abiertos. Cierra los demás juegos para cambiar los ajustes del mando.",
+  ],
+  profileControllerUnavailable: ["The controller needs the OpenGamepadUI extension.", "La sélection de manette nécessite l’extension OpenGamepadUI.", "Die Controller-Auswahl benötigt die OpenGamepadUI-Erweiterung.", "La selección de mando requiere la extensión de OpenGamepadUI."],
+  profileApplyFailed: ["Could not apply the game profile.", "Impossible d’appliquer le profil du jeu.", "Das Spielprofil konnte nicht angewendet werden.", "No se pudo aplicar el perfil del juego."],
   default: ["Default", "Défaut", "Standard", "Predeterminado"],
   buttonDefault: ["Default", "Par défaut", "Standard", "Predeterminado"],
   right: ["Right", "Droite", "Rechts", "Derecho"],
@@ -57,7 +67,6 @@ const catalog = {
   ],
   cancel: ["Cancel", "Annuler", "Abbrechen", "Cancelar"],
   gyro: ["Gyroscope", "Gyroscope", "Gyroskop", "Giroscopio"],
-  gyroDefault: ["Restore default gyro", "Revenir au gyro par défaut", "Standard-Gyro wiederherstellen", "Restaurar el giroscopio predeterminado"],
   relayRestart: ["Restart gyro relay", "Relancer le relais", "Gyro-Weiterleitung neu starten", "Reiniciar el relé del giroscopio"],
   leftButtons: ["Left controller buttons", "Boutons du contrôleur gauche", "Tasten am linken Controller", "Botones del mando izquierdo"],
   desktop: ["Desktop (upper)", "Desktop (haut)", "Desktop (oben)", "Desktop (superior)"],
@@ -135,7 +144,6 @@ const catalog = {
     "Lege die Controller ab. Warte 5 Sekunden und halte sie dann 3 Sekunden lang still.",
     "Apoya los mandos. Espera 5 segundos y, a continuación, mantenlos inmóviles durante 3 segundos.",
   ],
-  autoResume: ["Resume at startup", "Reprise au démarrage", "Beim Start fortsetzen", "Reanudar al iniciar"],
   applyingGyro: ["Changing gyro source…", "Application de la source…", "Gyro-Quelle wird gewechselt …", "Cambiando la fuente del giroscopio…"],
   xboxUnavailable: [
     "Xbox One Elite has no gyro. Your gyro selection is saved.",
@@ -152,12 +160,6 @@ const catalog = {
   ],
   nativeActive: ["Default gyro is active.", "Le gyro par défaut est actif.", "Der Standard-Gyro ist aktiv.", "El giroscopio predeterminado está activo."],
   nativeRestored: ["Default gyro restored.", "Gyro par défaut rétabli.", "Standard-Gyro wiederhergestellt.", "Se ha restaurado el giroscopio predeterminado."],
-  chooseSource: [
-    "Gyro selection saved. Select a source to start the relay.",
-    "Choix du gyro mémorisé. Sélectionne une source pour lancer le relais.",
-    "Gyro-Auswahl gespeichert. Wähle eine Quelle, um die Weiterleitung zu starten.",
-    "Se ha guardado la selección. Elige una fuente para iniciar el relé.",
-  ],
   rootRequired: [
     "Decky needs root access for this plugin. Reinstall the plugin and restart Decky.",
     "Decky a besoin des droits root pour ce plugin. Réinstalle le plugin puis redémarre Decky.",
@@ -210,10 +212,16 @@ const catalog = {
     "Relé del giroscopio interrumpido. Se volverá a intentar en unos segundos…",
   ],
   filterFailed: [
-    "InputPlumber did not confirm the gyro filter.",
-    "InputPlumber n’a pas confirmé le filtrage du gyro.",
-    "InputPlumber hat den Gyro-Filter nicht bestätigt.",
-    "InputPlumber no ha confirmado el filtro del giroscopio.",
+    "Could not set the Legion Go 2 motion sensors. See the Decky log for details.",
+    "Impossible de régler les capteurs de mouvement de la Legion Go 2. Consulte le journal Decky pour les détails.",
+    "Die Bewegungssensoren des Legion Go 2 konnten nicht eingestellt werden. Details stehen im Decky-Protokoll.",
+    "No se pudieron configurar los sensores de movimiento de la Legion Go 2. Consulta el registro de Decky.",
+  ],
+  waitingForGyroControllers: [
+    "Waiting for the controllers to reconnect…",
+    "En attente de la reconnexion des manettes…",
+    "Warte, bis die Controller wieder verbunden sind …",
+    "Esperando a que se vuelvan a conectar los mandos…",
   ],
   restoreFailed: [
     "Could not restore the default input profile. See the Decky log for details.",

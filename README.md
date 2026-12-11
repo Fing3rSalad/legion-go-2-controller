@@ -20,26 +20,32 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
 2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
-3. Open **Legion Go 2 Controller**. Select **Right**, **Left**, or **Both** and leave the controllers still for the first calibration.
+3. Open **Legion Go 2 Controller** and select **Default**, **Right**, **Left**, or **Both** in the gyroscope section.
 4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
 
 The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
 
-If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings and calibration.
+If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings.
 
 ## Controls
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
-- **Gyroscope** offers Default, Right, Left and Both. Default uses native motion input. The relay modes output two independent axes and recover when the controllers reconnect. In Roboquest with Steam Input, **Yaw + Roll** gave natural aiming in testing.
-- **Test gyroscopes** is available through **Gyroscope → Test**. The 3D preview follows the selected gyro source when the controllers are detached. The three bars show the motion sent by the plugin relay to the virtual controller.
+- **Gyroscope** offers Default, Right, Left and Both. The plugin selects the motion sensors through the Lenovo HID driver, and InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
+- **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
 - **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 
-Uninstalling the Decky plugin removes its OGUI extension. OGUI keeps the last virtual controller setting.
+Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
+
+## Game profiles
+
+Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro or left buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
+
+When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
 
 ## Compatibility and feedback
 
-Tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. Gyro checks included Roboquest with Steam Input and Super Mario Odyssey without Steam Input. The plugin uses Decky’s root flag to read the Legion Go 2 controllers and configure the active InputPlumber profile.
+Tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. The plugin uses Decky’s root flag to configure the physical motion sensors through the Lenovo HID driver and apply button mappings through InputPlumber.
 
 For a bug or suggestion, [open an issue](../../issues/new/choose). For a gyro bug, include the virtual controller, gyro source, whether the controllers were attached, and the Steam Input setting for the game.
 

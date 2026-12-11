@@ -1,6 +1,7 @@
 """Install and exchange requests with the optional OGUI plugin as the session user."""
 import asyncio
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -10,13 +11,17 @@ import sys
 import tempfile
 import time
 import uuid
+from zipfile import BadZipFile, ZipFile
 
 
 PLUGIN_ID = "legion-gyro-ogui"
 TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
 PROTOCOL = 1
-EXTENSION_VERSION = "0.1.2"
 PREVIOUS_EXTENSION_SHA256 = {
+    "4a08fc95f848f476318b918a64e1ec0741b289b80fd3ccc0daa75f47634577ca",
+    "4a9d2e4f6780597886de4916673f90da37235dab84823882385905fb2a603230",
+    "7ec8a8b37a3ba88b6a452d4fb0001f633852ddfb1da9cf1c96a11e3015da9efa",
+    "1689d6ee648ee0dfab7552cb30693c938f2c50c2f38bf968e05639dd5dec7d2f",
     "38ef790d9e67f6fc8609acbf0ed222e1a7c8f3ceaee51d0c7e56a30c97ee4c8c",
     "3e779dbd6ee73d75bfed2cd7a68cb8668d389b3027211d5e30f427dc2864b7d6",
 }
@@ -79,15 +84,23 @@ class Bridge:
         if not self.archive.is_file():
             return {"state": "missing", "preferred": ""}
         # A previous installation can still be active while the new bundle awaits a reload.
-        if self.archive.read_bytes() != self.bundle.read_bytes():
+        bundle = self.bundle.read_bytes()
+        if self.archive.read_bytes() != bundle:
             return {"state": "update", "preferred": ""}
+        try:
+            with ZipFile(BytesIO(bundle)) as archive:
+                manifest = json.loads(archive.read(f"plugins/{PLUGIN_ID}/plugin.json"))
+                version = manifest["plugin.version"]
+        except (BadZipFile, KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("Manifest de l’extension OGUI illisible.") from error
         heartbeat = self._read("status")
         tick = heartbeat.get("tick")
         if (heartbeat.get("version") == PROTOCOL
-                and heartbeat.get("extension") == EXTENSION_VERSION
+                and heartbeat.get("extension") == version
                 and isinstance(tick, (int, float)) and 0 <= time.time() - tick < 4
                 and isinstance(heartbeat.get("session"), str) and heartbeat["session"]):
-            return {"state": "ready", "preferred": heartbeat.get("preferred", "")}
+            return {"state": "ready", "preferred": heartbeat.get("preferred", ""),
+                    "temporary": heartbeat.get("temporary", "")}
         return {"state": "waiting", "preferred": ""}
 
     def install(self):
@@ -160,11 +173,19 @@ class Bridge:
     def select(self, target):
         if target not in TARGETS:
             raise RuntimeError("Type de manette non pris en charge.")
+        return self._request(target)
+
+    def temporary(self, target, owner, fallback):
+        if target and target not in TARGETS:
+            raise RuntimeError("Type de manette non pris en charge.")
+        return self._request(target, owner=int(owner), fallback=fallback if fallback in TARGETS else "")
+
+    def _request(self, target, **extra):
         if self.status()["state"] != "ready":
             raise RuntimeError("L’extension OGUI n’est pas encore active.")
         session = self._read("status").get("session")
         request = {"version": PROTOCOL, "session": session, "id": uuid.uuid4().hex,
-                   "target": target, "until": time.time() + REQUEST_TTL}
+                   "target": target, "until": time.time() + REQUEST_TTL, **extra}
         self._replace(self.runtime / "request.json", json.dumps(request).encode())
         try:
             deadline = time.monotonic() + REQUEST_TTL
@@ -209,6 +230,7 @@ if __name__ == "__main__":
     bridge = Bridge(Path.home() / ".local/share", Path(os.environ["XDG_RUNTIME_DIR"]),
                     Path(__file__).with_name(f"{PLUGIN_ID}.zip"))
     actions = {"status": bridge.status, "install": bridge.install, "select": bridge.select,
+               "temporary": bridge.temporary,
                "upgrade": bridge.upgrade, "restart_steam": bridge.restart_steam}
     try:
         print(json.dumps(actions[sys.argv[1]](*sys.argv[2:])))

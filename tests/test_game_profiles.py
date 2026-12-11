@@ -1,0 +1,221 @@
+import asyncio
+import importlib
+import json
+import logging
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+
+class GameProfileTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.settings = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        decky = SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=self.settings, logger=logging.getLogger(__name__))
+        with patch.dict(sys.modules, {"decky": decky}):
+            source = Path(__file__).resolve().parents[1] / "main.py"
+            spec = importlib.util.spec_from_file_location("test_profile_backend", source)
+            backend = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(backend)
+        self.backend = backend
+        self.plugin = p = backend.Plugin()
+        (self.settings / "gyro-bias.json").touch()
+        (self.settings / "gyro-selector.json").write_text(json.dumps({
+            "mode": "native", "auto": False, "buttons": {"desktop": "F1"},
+        }))
+        self.controller = "deck-uhid"
+        self.temporary = ""
+        self.extension_ready = True
+        self.game_override = False
+
+        async def target():
+            p.target = self.controller
+            return True
+
+        async def ogui(action, *args):
+            if action in ("upgrade", "status"):
+                return {"state": "ready" if self.extension_ready else "waiting",
+                        "preferred": "deck-uhid", "temporary": self.temporary}
+            if action == "temporary":
+                if self.game_override and args[0]:
+                    return {"result": "game_override"}
+                self.temporary = args[0]
+                self.controller = self.temporary or "deck-uhid"
+                return {"result": "saved"}
+            self.fail(f"Unexpected OGUI action {action}")
+
+        p._refresh_target = target
+        p._ogui_call = AsyncMock(side_effect=ogui)
+        p._supervise = AsyncMock()
+        p._watch_fan = AsyncMock()
+        p._start = AsyncMock()
+        p._apply_gyro_filter = Mock()
+        with patch.object(backend.os, "geteuid", return_value=0, create=True):
+            await p._main()
+        self.addAsyncCleanup(self.stop_background_task)
+
+    async def stop_background_task(self):
+        self.plugin.rgb_watch.cancel()
+        await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
+
+    async def test_shortcut_profile_uses_temporary_controller_and_restores_global(self):
+        p = self.plugin
+        p.profiles["4000000001"] = {
+            "controller": "ds5-edge", "mode": "right", "buttons": {"page": "Insert"},
+        }
+        status = await p.set_active_game(4_000_000_001, "Shortcut")
+        self.assertTrue(status["profileEnabled"])
+        self.assertEqual((status["target"], status["mode"], status["buttons"]),
+                         ("ds5-edge", "right", {"page": "Insert"}))
+        p._apply_gyro_filter.assert_called_with("right")
+        p._start.assert_awaited_with()
+        await p.set_active_game(123, "Other game")
+        self.assertEqual((p.target, p.mode, p.buttons), ("deck-uhid", "native", {"desktop": "F1"}))
+        self.assertFalse(self.temporary)
+        p._apply_gyro_filter.assert_called_with("native")
+        await p.set_active_game(4_000_000_001, "Shortcut")
+        await p.set_game_profile_enabled("4000000001", False)
+        self.assertEqual((p.target, p.mode, p.buttons), ("deck-uhid", "native", {"desktop": "F1"}))
+        self.assertFalse(p.profiles["4000000001"]["enabled"])
+
+    async def test_game_controls_save_immediately_and_toggle_restores_global(self):
+        p = self.plugin
+        status = await p.set_active_game(123, "Game")
+        self.assertFalse(status["profileEnabled"])
+        status = await p.set_game_profile_enabled("123", True)
+        self.assertTrue(status["profileEnabled"])
+        self.assertEqual(status["gameProfile"]["buttons"], {"desktop": "F1"})
+        status = await p.update_game_profile("123", "controller", "ds5-edge")
+        self.assertEqual(status["target"], "ds5-edge")
+        await p.update_game_profile("123", "mode", "right")
+        status = await p.update_game_profile("123", "page", "Insert")
+        self.assertEqual(status["gameProfile"], {
+            "controller": "ds5-edge", "mode": "right", "buttons": {"desktop": "F1", "page": "Insert"},
+        })
+        stored = json.loads(p.pref.read_text())
+        self.assertEqual((stored["mode"], stored["buttons"]), ("native", {"desktop": "F1"}))
+        self.assertEqual(stored["profiles"]["123"], status["gameProfile"])
+        status = await p.update_game_profile("123", "mode", "left")
+        self.assertEqual(status["mode"], "left")
+        self.assertEqual(status["gameProfile"]["mode"], "left")
+        await p.set_active_game(None, "")
+        status = await p.set_active_game(123, "Game")
+        self.assertEqual(status["mode"], "left")
+        status = await p.set_game_profile_enabled("123", False)
+        self.assertFalse(status["profileEnabled"])
+        self.assertEqual((status["target"], status["mode"], status["buttons"]),
+                         ("deck-uhid", "native", {"desktop": "F1"}))
+        await p.set_mode("both")
+        self.assertEqual(p.global_mode, "both")
+        self.assertEqual(p.profiles["123"]["mode"], "left")
+        await p.set_active_game(None, "")
+        status = await p.set_active_game(123, "Game")
+        self.assertFalse(status["profileEnabled"])
+        status = await p.set_game_profile_enabled("123", True)
+        self.assertEqual((status["target"], status["mode"]), ("ds5-edge", "left"))
+
+    async def test_legacy_startup_flag_does_not_disable_saved_gyro_mode(self):
+        p = self.plugin
+        await self.stop_background_task()
+        p.pref.write_text(json.dumps({"mode": "right", "auto": False}))
+        p._apply_gyro_filter.reset_mock()
+        with patch("os.geteuid", return_value=0, create=True):
+            await p._main()
+        p._apply_gyro_filter.assert_called_once_with("right")
+
+    async def test_preserves_an_explicit_open_gamepad_ui_override(self):
+        p = self.plugin
+        self.game_override = True
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        status = await p.set_active_game(123, "Game")
+        self.assertEqual(status["target"], "deck-uhid")
+        self.assertEqual(status["mode"], "right")
+        self.assertEqual(status["profileMessage"], "controllerGameOverride")
+        calls = p._ogui_call.await_count
+        await p._sync_game_profile()
+        self.assertEqual(p._ogui_call.await_count, calls)
+
+    async def test_edit_for_an_app_that_has_closed_is_ignored(self):
+        p = self.plugin
+        await p.set_active_game(123, "First game")
+        await p.set_active_game(456, "Second game")
+        await p.set_game_profile_enabled("123", True)
+        await p.update_game_profile("123", "mode", "right")
+        self.assertFalse(p.profiles)
+
+    async def test_multiple_games_restore_global_and_block_edits_until_unambiguous(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "First game")
+        status = await p.set_active_game(None, "", True)
+        self.assertTrue(status["gameAmbiguous"])
+        self.assertIsNone(status["gameId"])
+        self.assertEqual((status["target"], status["mode"]), ("deck-uhid", "native"))
+        await p.update_game_profile("123", "mode", "left")
+        await p.set_mode("left")
+        self.assertEqual(p.global_mode, "native")
+        self.assertEqual(p.profiles["123"]["mode"], "right")
+        status = await p.set_active_game(123, "First game")
+        self.assertFalse(status["gameAmbiguous"])
+        self.assertEqual((status["target"], status["mode"]), ("ds5-edge", "right"))
+
+    async def test_enabling_the_current_target_keeps_the_button_worker(self):
+        p = self.plugin
+        p.proc = Mock()
+        p._stop = AsyncMock()
+        await p.set_active_game(123, "Game")
+        status = await p.set_game_profile_enabled(123, True)
+        self.assertEqual(status["target"], "deck-uhid")
+        p._stop.assert_not_awaited()
+
+    async def test_close_clears_profile_and_does_not_fight_external_target_changes(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        p.target = "deck-uhid"
+        p.controller_retry_at = 0
+        calls = p._ogui_call.await_count
+        await p._sync_game_profile()
+        self.assertEqual(p._ogui_call.await_count, calls)
+        self.assertEqual(p.profile_message, "controllerSavedUnverified")
+        status = await p.set_active_game(None, "")
+        self.assertIsNone(status["gameId"])
+        self.assertIsNone(status["gameProfile"])
+        self.assertEqual((status["target"], status["mode"]), ("deck-uhid", "native"))
+        self.assertFalse(self.temporary)
+
+    async def test_restart_message_clears_when_extension_is_ready(self):
+        p = self.plugin
+        p._check_ogui_after_session_change()
+        p.ogui_message = "restartRequested"
+        p._cache_ogui({"state": "waiting", "preferred": ""})
+        self.assertEqual(p.ogui_message, "restartRequested")
+        p._cache_ogui({"state": "ready", "preferred": "deck-uhid"})
+        self.assertEqual(p.ogui_message, "")
+
+    async def test_unload_schedules_restoration_before_waiting_for_hardware(self):
+        p = self.plugin
+        order = []
+        p._stop = AsyncMock()
+        with patch.object(self.backend.handle_gyro.HandleGyro, "schedule_restore",
+                          side_effect=lambda: order.append("gyro")), \
+                patch.object(self.backend.ogui_bridge, "schedule_removal",
+                             side_effect=lambda *_: order.append("ogui")), \
+                patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
+                patch.object(p.fan, "close", side_effect=lambda: order.append("fan")):
+            await p._unload()
+        self.assertEqual(order, ["gyro", "ogui", "fan"])
+
+    async def test_waiting_restart_is_checked_at_deadline_then_message_expires(self):
+        p = self.plugin
+        import time
+        p.ogui_message = "restartRequested"
+        p.ogui_load_until = time.monotonic() + 1
+        status = {"state": "waiting", "preferred": ""}
+        p._cache_ogui(status)
+        self.assertEqual(p.ogui_check_after, p.ogui_load_until)
+        p.ogui_load_until = time.monotonic() - 1
+        p._cache_ogui(status)
+        self.assertEqual(p.ogui_message, "")

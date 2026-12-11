@@ -1,9 +1,9 @@
 {
   "plugin.id": "legion-gyro-ogui",
   "plugin.name": "Legion Go 2 Gyro Selector",
-  "plugin.version": "0.1.2",
+  "plugin.version": "0.1.6",
   "plugin.min-api-version": "2.0.0",
   "plugin.author": "Legion Go 2 Gyro Selector",
-  "plugin.description": "Permet à Decky de demander à OpenGamepadUI de changer la manette virtuelle globale.",
+  "plugin.description": "Lets Decky change the global virtual controller or apply a temporary controller for a game.",
   "entrypoint": "plugin.gd"
 }

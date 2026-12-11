@@ -11,15 +11,16 @@ npm run build
 python3 package_release.py
 ```
 
-The installable archive is `build/LegionGo2Controller-v<VERSION>.zip`. Keep the version in `package.json`, `package-lock.json`, and the Quick Access Menu footer in sync. Preserve the `LegionGo2GyroSelector` archive directory so upgrades keep existing settings and calibration.
+The installable archive is `build/LegionGo2Controller-v<VERSION>.zip`. Keep the version in `package.json`, `package-lock.json`, and the Quick Access Menu footer in sync. Preserve the `LegionGo2GyroSelector` archive directory so upgrades keep existing settings.
 
 ## Code and validation
 
 - `src/` contains the Decky interface and translations. Update English, French, German and Spanish together when changing user-facing text.
-- `main.py` supervises `relay.py`. `profile_route.py` handles temporary InputPlumber profiles and recovery. Preserve restoration after shutdown, unload and failed startup. Avoid changes to Bazzite's packages or system services.
+- `handle_gyro.py` selects physical motion sensors through the Lenovo HID driver. `main.py` supervises the native button worker in `relay.py`, and `profile_route.py` handles temporary InputPlumber profiles and recovery. Preserve restoration after shutdown, unload and failed startup. Avoid changes to Bazzite's packages or installed services.
 - `ogui_bridge.py` and `ogui-extension/` manage the saved virtual controller. Preserve per-game OGUI overrides and verify the actual target separately.
-- For changes to the gyro or controller lifecycle, test the four gyro modes, the three supported targets, attaching and detaching the controllers, suspend and resume, switching to Desktop Mode and back, and reboot. Check that the selected mode and mappings survive and that DualSense Edge regains the relay after leaving Xbox One Elite.
+- For changes to the gyro or controller lifecycle, test the four gyro modes, the three supported targets, attaching and detaching the controllers, suspend and resume, switching to Desktop Mode and back, and reboot. Check that the selected mode and mappings survive and that DualSense Edge regains the selected gyro mode after leaving Xbox One Elite.
 - For RGB changes, check synchronization in both directions between Steam and Decky and verify recovery after suspend. For performance claims, record the test duration, the gyro mode, whether the panel was open, and whether CPU figures include child processes.
+- For game profiles, test a Steam game and a non-Steam shortcut, closing a game with Decky closed, and restoration when switching to a game without a profile. Check that the OGUI global controller and Decky global gyro and buttons persist independently from the game profile.
 - For fan changes, run `python3 -m unittest discover -s tests`. On the Legion, check temperature and RPM readback, power-mode switching, wake recovery and firmware handoff on disable and unload. Use only one fan controller during hardware tests.
 
 ## Delivery

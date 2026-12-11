@@ -425,12 +425,13 @@ class GyroReader:
                 _, _, self.device = discover(require_motion_target=False)
                 self.last_packet = now
                 self.biases = dict.fromkeys(SIDES, (0, 0, 0))
-                try:
-                    biases = json.loads(self.bias_file.read_text())
-                    if calibration_valid(biases):
-                        self.biases = biases
-                except (OSError, ValueError):
-                    pass
+                if self.bias_file is not None:
+                    try:
+                        biases = json.loads(self.bias_file.read_text())
+                        if calibration_valid(biases):
+                            self.biases = biases
+                    except (OSError, ValueError):
+                        pass
             fd = os.open(self.device, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
             try:
                 packet = read_latest(fd, wait=.04)

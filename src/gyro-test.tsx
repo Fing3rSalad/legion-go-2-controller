@@ -8,12 +8,11 @@ export type Mode = "native" | "left" | "right" | "both";
 type Vector = [number, number, number];
 type Rotation = [number, number, number, number];
 type Sensor = { rate: Vector; attachment: "portable" | "detached" | "unknown" };
-type Frame = { time: number; sensors: Record<Side, Sensor>; output: Vector | null };
+type Frame = { time: number; sensors: Record<Side, Sensor> };
 type Props = { t: (key: MessageKey) => string; mode: Mode; closeModal?: () => void };
 const getGyroTest = callable<[], Frame | null>("get_gyro_test");
 const neutral: Rotation = [0, 0, 0, 1];
 const sides = ["left", "right"] as const;
-const axes = ["gyroPitch", "gyroYaw", "gyroRoll"] as const;
 
 // The relay remaps the physical axes for gameplay. The model uses horizontal X,
 // vertical Y and screen-normal Z, so its vertical and screen-normal axes are swapped.
@@ -129,21 +128,6 @@ function Grip({ side, rotation }: { side: Side; rotation?: Rotation }) {
   </div>;
 }
 
-function Axis({ label, rate }: { label: string; rate: number }) {
-  const degrees = Math.round(rate * 180 / Math.PI);
-  const length = Math.min(50, Math.abs(degrees) / 3.6);
-  return <div style={{ display: "grid", gridTemplateColumns: "minmax(75px, auto) 1fr 64px",
-    gap: 8, alignItems: "center", fontSize: 13, margin: "5px 0" }}>
-    <span>{label}</span>
-    <span style={{ position: "relative", height: 5, borderRadius: 3, background: "#424b56" }}>
-      <span style={{ position: "absolute", left: degrees < 0 ? 50 - length + "%" : "50%",
-        width: length + "%", height: "100%", background: "#1aa4ed" }}/>
-      <span style={{ position: "absolute", left: "50%", top: -2, height: 9, width: 1, background: "#dce5ed" }}/>
-    </span>
-    <span style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{degrees} °/s</span>
-  </div>;
-}
-
 export function GyroTest({ t, mode, closeModal }: Props) {
   const [frame, setFrame] = useState<Frame | null>(null);
   const rotation = useRef<Record<Side, Rotation>>({ left: neutral, right: neutral });
@@ -186,7 +170,6 @@ export function GyroTest({ t, mode, closeModal }: Props) {
   const bodySide = leftDetached ? "right" : rightDetached || mode === "left" ? "left" : "right";
   const bodyRotation = !frame || (leftDetached && rightDetached)
     ? neutral : visibleRotation(bodySide);
-  const output = frame?.output;
 
   return <ModalRoot closeModal={closeModal}>
     <h2 style={{ margin: "0 0 8px" }}>{t("gyroTest")}</h2>
@@ -207,10 +190,6 @@ export function GyroTest({ t, mode, closeModal }: Props) {
       </div>
     </div>
     <p style={{ margin: "0 0 12px", fontSize: 13 }}>{t(frame ? "gyroTestHint" : "gyroTestWaiting")}</p>
-    <strong>{t("gyroTestOutput")}</strong>
-    {output ? axes.map((axis, index) =>
-      <Axis key={axis} label={t(axis)} rate={output[index]}/>)
-      : <p style={{ fontSize: 13 }}>{t("gyroTestNoOutput")}</p>}
     <ButtonItem disabled={!frame} onClick={() => {
       rotation.current = { left: neutral, right: neutral };
       for (const side of sides) moving.current[side].fill(false);
