@@ -90,19 +90,19 @@ class SteamFilter:
         self.config = home / ".local/share/Steam/config/config.vdf"
         self.record = self.config.with_name("legion-go-2-controller-filter.json")
         self._status_stamp = None
-        self._restart_pending = False
+        self._status = "unverified"
 
-    def restart_pending(self):
+    def status(self):
         try:
             info = self.config.stat()
-            stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
             if stamp != self._status_stamp:
                 _, ids = read_entry(self.config.read_bytes())
-                self._restart_pending = not set(CONTROLLERS).issubset(item.lower() for item in ids)
+                self._status = "ready" if set(CONTROLLERS).issubset(item.lower() for item in ids) else "pending"
                 self._status_stamp = stamp
         except (OSError, ValueError):
-            return False
-        return self._restart_pending
+            return "unverified"
+        return self._status
 
     def apply_if_closed(self, *, remove, plugin_dir=None):
         # Steam rewrites config.vdf when exiting. Return the PID to wait for if active.
@@ -174,3 +174,4 @@ if __name__ == "__main__":
         SteamFilter(Path.home()).run(Path(sys.argv[2]), remove=sys.argv[1] == "remove")
     except (OSError, ValueError, TypeError) as error:
         logger.warning("Legion Go 2 Steam controller filter: %s", type(error).__name__)
+        sys.exit(1)

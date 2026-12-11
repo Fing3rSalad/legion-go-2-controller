@@ -1,3 +1,4 @@
+import errno
 import logging
 from pathlib import Path
 import sys
@@ -131,6 +132,25 @@ class FanControlTests(unittest.TestCase):
         self.assertEqual(self.override_rpm(), 0)
         self.assertFalse(self.fan.ownership.exists())
         self.flock.assert_called_with(42, 2)
+
+    def test_guard_retries_after_a_partial_ec_write(self):
+        self.fan.ownership.write_text("[1800]")
+        self.registers.update({0xC6C8: 8, 0xC6C9: 7})
+        failed = False
+
+        def ec(fd, address, value=None):
+            nonlocal failed
+            if address == 0xC6C9 and value == 0 and not failed:
+                failed = True
+                raise OSError(errno.EIO, "Temporary EC error")
+            return self.ec(fd, address, value)
+
+        with patch.object(self.fan, "_ec", side_effect=ec), patch("fan_control.time.sleep") as wait:
+            self.fan._restore_orphan()
+        wait.assert_called_once_with(0.25)
+        self.assertEqual(self.flock.call_count, 2)
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertFalse(self.fan.ownership.exists())
 
     def test_disabled_start_recovers_partial_write(self):
         self.fan.ownership.write_text("[8, 1800]")

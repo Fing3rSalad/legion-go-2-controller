@@ -151,7 +151,7 @@ class Plugin:
                 "gameAmbiguous": self.game_ambiguous,
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
                 "profileMessage": self.profile_message,
-                "steamFilterPending": bool(self.steam_filter and self.steam_filter.restart_pending())}
+                "steamFilterState": self.steam_filter.status() if self.steam_filter else None}
 
     async def set_active_game(self, app_id, name, ambiguous=False):
         game = game_profiles.app_id(app_id)
@@ -387,7 +387,7 @@ class Plugin:
     async def restart_steam(self):
         async with self.ogui_lock:
             try:
-                if self.steam_filter and self.steam_filter.restart_pending():
+                if self.steam_filter and self.steam_filter.status() == "pending":
                     await self._ogui_call("restart_steam", "controller_filter")
                 else:
                     await self._ogui_call("restart_steam")
@@ -633,21 +633,21 @@ class Plugin:
 
     async def _unload(self):
         self.closing = True
-        # Hand off restoration before touching hardware that can block during unload.
-        try:
-            if self.rgb.steam_supported:
-                ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME, remove=True)
-        except Exception as error:
-            decky.logger.warning("Retrait du filtre des manettes Steam : %s", error)
+        # Start the independent handoffs together within Decky's unload timeout.
+        user = getattr(decky, "DECKY_USER", "")
+        home = decky.DECKY_USER_HOME
+        handoffs = {"Vérification de la désinstallation OGUI":
+                    asyncio.to_thread(ogui_bridge.schedule_removal, user, home)}
+        if getattr(getattr(self, "rgb", None), "steam_supported", False):
+            handoffs["Retrait du filtre des manettes Steam"] = asyncio.to_thread(
+                ogui_bridge.schedule_steam_filter, user, home, remove=True)
         if getattr(self, "has_root", False):
-            try:
-                await asyncio.to_thread(handle_gyro.HandleGyro(None).schedule_restore)
-            except Exception as error:
-                decky.logger.error("Restauration différée des capteurs : %s", error)
-        try:
-            ogui_bridge.schedule_removal(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
-        except Exception as error:
-            decky.logger.warning("Vérification de la désinstallation OGUI : %s", error)
+            handoffs["Restauration différée des capteurs"] = asyncio.to_thread(
+                handle_gyro.HandleGyro(None).schedule_restore)
+        results = await asyncio.gather(*handoffs.values(), return_exceptions=True)
+        for label, result in zip(handoffs, results):
+            if isinstance(result, Exception):
+                decky.logger.warning("%s : %s", label, result)
         self._terminate_relay()
         fan_watch = getattr(self, "fan_watch", None)
         if fan_watch is not None:

@@ -11,7 +11,7 @@ import { watchActiveGame, type Button, type Controller } from "./game-profile";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string};
-type PluginStatus = Status & ProfileStatus & {steamFilterPending: boolean};
+type PluginStatus = Status & ProfileStatus & {steamFilterState: "ready" | "pending" | "unverified" | null};
 const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
 const installOgui = callable<[],PluginStatus>("install_ogui_extension");
 const restartSteam = callable<[],PluginStatus>("restart_steam");
@@ -227,7 +227,8 @@ function Content() {
   }, [gameId, gameAmbiguous, profileEnabled]);
   const applyButton = (button: Button, key: string) => invoke(
     () => profileGame ? updateGameProfile(profileGame, button, key) : setButton(button, key));
-  const filterPending = status?.steamFilterPending;
+  const filterPending = status?.steamFilterState === "pending";
+  const filterUnverified = status?.steamFilterState === "unverified";
   const restartSteamButton = <PanelSectionRow>
     <ButtonItem layout="below" disabled={busy} onClick={() => showModal(
       <ConfirmModal strTitle={t("restartSteam")}
@@ -242,6 +243,9 @@ function Content() {
     {filterPending && <PanelSection>
       {restartSteamButton}
       {restartMessage}
+    </PanelSection>}
+    {filterUnverified && <PanelSection>
+      <PanelSectionRow><Field description={t("steamFilterUnverified")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
     {gameAmbiguous && <PanelSection>
       <PanelSectionRow><Field description={t("gameProfileAmbiguous")} focusable={false}/></PanelSectionRow>
@@ -334,7 +338,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.5</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.6</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

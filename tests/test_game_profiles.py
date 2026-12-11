@@ -206,7 +206,8 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
                 patch.object(p.fan, "close", side_effect=lambda: order.append("fan")):
             await p._unload()
-        self.assertEqual(order, ["gyro", "ogui", "fan"])
+        self.assertCountEqual(order[:2], ["gyro", "ogui"])
+        self.assertEqual(order[2:], ["fan"])
 
     async def test_waiting_restart_is_checked_at_deadline_then_message_expires(self):
         p = self.plugin

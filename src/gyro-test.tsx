@@ -190,7 +190,7 @@ export function GyroTest({ t, mode, closeModal }: Props) {
       </div>
     </div>
     <p style={{ margin: "0 0 12px", fontSize: 13 }}>{t(frame ? "gyroTestHint" : "gyroTestWaiting")}</p>
-    <ButtonItem disabled={!frame} onClick={() => {
+    <ButtonItem layout="below" disabled={!frame} onClick={() => {
       rotation.current = { left: neutral, right: neutral };
       for (const side of sides) moving.current[side].fill(false);
       last.current = null;

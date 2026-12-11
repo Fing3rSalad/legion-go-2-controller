@@ -43,39 +43,36 @@ def _session_user(username, user_home):
                 **credentials)
 
 
-def _schedule_user_task(username, user_home, script, *args):
+def _schedule_user_task(username, user_home, script, *args, description):
     # Read the worker before Decky removes this directory. It only accesses user files.
-    subprocess.Popen(
-        ["/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), *args],
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, **_session_user(username, user_home),
+    command = ["/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), *args]
+    session = _session_user(username, user_home)
+    if "user" not in session:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, **session)
+        return
+
+    # Keep Steam and OGUI cleanup outside Decky's service and under the session UID.
+    subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
+         f"--description={description}", f"--uid={session['user']}", f"--gid={session['group']}",
+         *(f"--setenv={key}={value}" for key, value in session["env"].items()), *command],
+        check=True, timeout=3,
     )
 
 
 def schedule_removal(username, user_home):
     script = Path(__file__).resolve()
-    _schedule_user_task(username, user_home, script, "remove_if_uninstalled", str(script.parent))
+    _schedule_user_task(username, user_home, script, "remove_if_uninstalled", str(script.parent),
+                        description="Remove Legion Go 2 OpenGamepadUI extension")
 
 
 def schedule_steam_filter(username, user_home, *, remove=False):
     script = Path(__file__).resolve().with_name("steam_controller_filter.py")
     action = "remove" if remove else "ensure"
-    if os.geteuid() != 0:
-        _schedule_user_task(username, user_home, script, action, str(script.parent))
-        return
-
-    # Keep both workers outside Decky's service so they can wait for Steam
-    # to close even if Decky stops during a session change or uninstall.
-    session = _session_user(username, user_home)
     description = "Remove" if remove else "Apply"
-    subprocess.run(
-        ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
-         f"--description={description} Legion Go 2 Steam controller filter",
-         f"--uid={session['user']}", f"--gid={session['group']}",
-         *(f"--setenv={key}={value}" for key, value in session["env"].items()),
-         "/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), action, str(script.parent)],
-        check=True, timeout=3,
-    )
+    _schedule_user_task(username, user_home, script, action, str(script.parent),
+                        description=f"{description} Legion Go 2 Steam controller filter")
 
 
 async def call(username, user_home, action, *args):
@@ -186,14 +183,17 @@ class Bridge:
                     return
             time.sleep(interval)
 
-        self.archive.unlink(missing_ok=True)
         extracted = self.plugins / PLUGIN_ID
+        installed = self.archive.is_file() or extracted.exists() or extracted.is_symlink()
+        self.archive.unlink(missing_ok=True)
         if extracted.is_symlink():
             extracted.unlink()
         elif extracted.is_dir():
             shutil.rmtree(extracted)
         for name in ("request.json", "reply.json", "status.json"):
             (self.runtime / name).unlink(missing_ok=True)
+        if installed:
+            print("Legion Go 2 OpenGamepadUI extension removed", flush=True)
 
     def select(self, target):
         if target not in TARGETS:

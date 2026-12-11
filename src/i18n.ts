@@ -59,6 +59,12 @@ const catalog = {
   installOgui: ["Install OGUI extension", "Installer l’extension OGUI", "OGUI-Erweiterung installieren", "Instalar la extensión de OGUI"],
   updateOgui: ["Update OGUI extension", "Mettre à jour l’extension OGUI", "OGUI-Erweiterung aktualisieren", "Actualizar la extensión de OGUI"],
   restartSteam: ["Restart Steam", "Relancer Steam", "Steam neu starten", "Reiniciar Steam"],
+  steamFilterUnverified: [
+    "Could not verify the Steam controller filter.",
+    "Impossible de vérifier le filtre des manettes Steam.",
+    "Der Steam-Controllerfilter konnte nicht überprüft werden.",
+    "No se pudo verificar el filtro de mandos de Steam.",
+  ],
   restartConfirm: [
     "Steam and any open games will close. Steam will then return to Gaming Mode.",
     "Steam et les jeux ouverts vont se fermer. Steam reviendra ensuite en mode Jeu.",

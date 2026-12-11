@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import threading
+import time
 
 
 _DMI = Path("/sys/class/dmi/id")
@@ -219,6 +220,18 @@ class FanControl:
         self.guard_armed = True
 
     def _restore_orphan(self):
+        for attempt in range(3):
+            try:
+                self._restore_once()
+            except OSError as error:
+                if attempt == 2:
+                    raise
+                self.logger.warning("Retrying firmware fan restoration: %s", error)
+                time.sleep(0.25 * (attempt + 1))
+            else:
+                return
+
+    def _restore_once(self):
         fd = os.open(_PORT, os.O_RDWR)
         try:
             # Block until the active controller releases its lease or exits.

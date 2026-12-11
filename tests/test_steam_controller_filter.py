@@ -25,14 +25,26 @@ class SteamControllerFilterTests(unittest.TestCase):
         return read_entry(self.config.read_bytes())[1]
 
     def test_restart_stays_pending_until_both_ids_are_present(self):
-        self.assertTrue(self.filter.restart_pending())
+        self.assertEqual(self.filter.status(), "pending")
         self.config.write_bytes(EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"17EF/61EB"\n}\n'))
-        self.assertTrue(self.filter.restart_pending())
+        self.assertEqual(self.filter.status(), "pending")
         self.filter.apply_if_closed(remove=False)
         self.assertEqual(self.ids(), ["17EF/61EB", "17ef/61ed"])
-        self.assertFalse(self.filter.restart_pending())
+        self.assertEqual(self.filter.status(), "ready")
         self.filter.apply_if_closed(remove=True)
-        self.assertTrue(self.filter.restart_pending())
+        self.assertEqual(self.filter.status(), "pending")
+
+    def test_ambiguous_or_missing_steam_config_is_unverified(self):
+        self.filter.apply_if_closed(remove=False)
+        self.assertEqual(self.filter.status(), "ready")
+        ambiguous = self.config.read_bytes().replace(b'}\n', b'\t"controller_blacklist"\t"17ef/61eb"\n}\n')
+        self.config.write_bytes(ambiguous)
+        self.assertEqual(self.filter.status(), "unverified")
+        with self.assertRaises(ValueError):
+            self.filter.apply_if_closed(remove=False)
+        self.assertEqual(self.config.read_bytes(), ambiguous)
+        self.config.unlink()
+        self.assertEqual(self.filter.status(), "unverified")
 
     def test_round_trip_removes_only_the_new_entry(self):
         self.filter.apply_if_closed(remove=False)
@@ -111,7 +123,7 @@ class SteamControllerFilterTests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(), EMPTY)
         self.assertFalse(self.filter.record.exists())
 
-    def test_apply_and_removal_are_handed_to_systemd_under_the_steam_user(self):
+    def test_steam_and_ogui_workers_are_handed_to_systemd_under_the_session_user(self):
         session = {"env": {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.home)},
                    "user": 1000, "group": 1000}
         with patch("ogui_bridge.os.geteuid", return_value=0, create=True), \
@@ -119,13 +131,14 @@ class SteamControllerFilterTests(unittest.TestCase):
                 patch("ogui_bridge.subprocess.run") as launch:
             ogui_bridge.schedule_steam_filter("player", self.home)
             ogui_bridge.schedule_steam_filter("player", self.home, remove=True)
-        self.assertEqual(launch.call_count, 2)
-        for action, call in zip(("ensure", "remove"), launch.call_args_list):
+            ogui_bridge.schedule_removal("player", self.home)
+        self.assertEqual(launch.call_count, 3)
+        for action, call in zip(("ensure", "remove", "remove_if_uninstalled"), launch.call_args_list):
             with self.subTest(action=action):
                 args = call.args[0]
                 self.assertEqual(args[0], "/usr/bin/systemd-run")
                 self.assertIn("--uid=1000", args)
                 self.assertIn("--gid=1000", args)
                 self.assertIn(f"--setenv=HOME={self.home}", args)
-                self.assertIn("class SteamFilter:", args[-3])
+                self.assertIn("class Bridge:" if action == "remove_if_uninstalled" else "class SteamFilter:", args[-3])
                 self.assertEqual(args[-2], action)
