@@ -20,6 +20,7 @@ class FanControlTests(unittest.TestCase):
             fan_logic, lambda: self.offset, 1, Path(settings_dir) / "ownership.json",
         )
         self.fan.available = True
+        self.guard = self.enterContext(patch.object(fan_control.subprocess, "run"))
         self.registers = {0xC683: 177, 0xC6C0: 0x08, 0xC6C1: 0x07}
         self.writes = []
         self.enterContext(patch.object(self.fan, "_ec", side_effect=self.ec))
@@ -105,6 +106,31 @@ class FanControlTests(unittest.TestCase):
         self.fan.close()
         self.assertEqual(self.override_rpm(), 0)
         self.assertFalse(self.fan.ownership.exists())
+
+    def test_guard_launches_before_first_override_write(self):
+        self.guard.side_effect = lambda *args, **kwargs: self.assertEqual(self.writes, [])
+        self.fan.update({"enabled": True})
+        self.fan.tick()
+        self.guard.assert_called_once()
+        self.assertIn("--property=Before=plugin_loader.service", self.guard.call_args.args[0])
+        self.assertEqual(self.override_rpm(), 1800)
+
+    def test_no_override_if_guard_cannot_be_started(self):
+        self.guard.side_effect = fan_control.subprocess.TimeoutExpired("systemd-run", 3)
+        status = self.fan.update({"enabled": True})
+        self.assertTrue(status["fault"])
+        self.assertEqual(self.writes, [])
+        self.assertIsNone(self.fan.lease)
+
+    def test_guard_restores_only_the_recorded_override(self):
+        self.registers.update({0xC6C8: 8, 0xC6C9: 7})
+        self.fan._restore_orphan()
+        self.assertEqual(self.writes, [])
+        self.fan.ownership.write_text("[1800]")
+        self.fan._restore_orphan()
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertFalse(self.fan.ownership.exists())
+        self.flock.assert_called_with(42, 2)
 
     def test_disabled_start_recovers_partial_write(self):
         self.fan.ownership.write_text("[8, 1800]")

@@ -4,9 +4,11 @@
 """Opt-in fan override for the Legion Go 2 embedded controller."""
 
 import json
+import logging
 import os
 from pathlib import Path
 import re
+import subprocess
 import threading
 
 
@@ -21,6 +23,7 @@ _PROFILES = ("shared", *_POWER_MODES.values())
 _DEFAULT_CURVE = {0: 1500, 50: 1800, 65: 2000, 75: 2200, 85: 2800, 100: 3800}
 _HOT_TEMP = 95
 _INTERVAL = 3
+_OWNERSHIP = Path("/run/legion-go-2-fan-control.json")
 
 
 def _defaults():
@@ -34,7 +37,7 @@ def _defaults():
 
 class FanControl:
     def __init__(self, path, logger, logic, suspend_offset, suspend_threshold,
-                 ownership=Path("/run/legion-go-2-fan-control.json")):
+                 ownership=_OWNERSHIP):
         self.path = path
         self.logger = logger
         self.logic = logic
@@ -42,6 +45,7 @@ class FanControl:
         self.suspend_threshold = suspend_threshold
         self.ownership = ownership
         self.lease = None
+        self.guard_armed = False
         self.expected = set()
         self.lock = threading.RLock()
         self.settings = _defaults()
@@ -163,14 +167,15 @@ class FanControl:
         if self.lease is not None:
             os.close(self.lease)
             self.lease = None
+        self.guard_armed = False
 
-    def _claim(self, fd):
+    def _claim(self, fd, *, wait=False):
         if self.lease is not None:
             return True
         import fcntl
         lease = os.open(self.ownership.with_suffix(".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
-            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lease, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             os.close(lease)
             self.conflict = True
@@ -196,6 +201,32 @@ class FanControl:
         self.override = bool(current)
         self.conflict = False
         return True
+
+    def _arm_restore_guard(self):
+        if self.guard_armed:
+            return
+        try:
+            # Keep the guard outside Decky and stop it after Decky at shutdown.
+            subprocess.run(
+                ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
+                 "--property=Before=plugin_loader.service", "--property=TimeoutStopSec=5s",
+                 "--description=Restore Legion Go 2 firmware fan control", "/usr/bin/python3", "-I",
+                 "-c", Path(__file__).read_text(encoding="utf-8")],
+                check=True, timeout=3,
+            )
+        except subprocess.SubprocessError as error:
+            raise OSError("Could not start the firmware fan restoration guard") from error
+        self.guard_armed = True
+
+    def _restore_orphan(self):
+        fd = os.open(_PORT, os.O_RDWR)
+        try:
+            # Block until the active controller releases its lease or exits.
+            if self._claim(fd, wait=True) and self.override and self._set_target(fd, 0):
+                self.logger.info("Fan control returned to firmware")
+        finally:
+            self._unlock()
+            os.close(fd)
 
     def _record(self, values):
         if values:
@@ -303,6 +334,7 @@ class FanControl:
             try:
                 if not self._claim(fd):
                     return
+                self._arm_restore_guard()
                 self.conflict = False
                 rpm = self._word(fd, _RPM_REGISTER)
                 power = _POWER_MODES.get(self._ec(fd, _POWER_REGISTER), "shared")
@@ -338,3 +370,13 @@ class FanControl:
         with self.lock:
             self.closed = True
             self._apply()
+
+
+if __name__ == "__main__":
+    import signal
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    # On a normal shutdown, systemd stops Decky first. Give the worker its
+    # bounded stop window to acquire the released lock and restore the EC.
+    signal.signal(signal.SIGTERM, lambda *_: None)
+    FanControl(None, logging.getLogger(__name__), None, None, None)._restore_orphan()

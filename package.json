@@ -1,6 +1,6 @@
 {
   "name": "legion-go-2-controller",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "Controller and fan configuration for Legion Go 2 on Bazzite",
   "repository": "https://github.com/Fing3rSalad/legion-go-2-controller",
   "type": "module",
