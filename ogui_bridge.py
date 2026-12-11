@@ -18,6 +18,7 @@ PLUGIN_ID = "legion-gyro-ogui"
 TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
 PROTOCOL = 1
 PREVIOUS_EXTENSION_SHA256 = {
+    "7d1ee13db022393f63bca69e82c83e2a6abf36d06024974b51f2a9fff5444773",
     "4a08fc95f848f476318b918a64e1ec0741b289b80fd3ccc0daa75f47634577ca",
     "4a9d2e4f6780597886de4916673f90da37235dab84823882385905fb2a603230",
     "7ec8a8b37a3ba88b6a452d4fb0001f633852ddfb1da9cf1c96a11e3015da9efa",
@@ -42,15 +43,23 @@ def _session_user(username, user_home):
                 **credentials)
 
 
-def schedule_removal(username, user_home):
-    script = Path(__file__).resolve()
+def _schedule_user_task(username, user_home, script, *args):
     # Read the worker before Decky removes this directory. It only accesses user files.
     subprocess.Popen(
-        ["/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"),
-         "remove_if_uninstalled", str(script.parent)],
+        ["/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), *args],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True, **_session_user(username, user_home),
     )
+
+
+def schedule_removal(username, user_home):
+    script = Path(__file__).resolve()
+    _schedule_user_task(username, user_home, script, "remove_if_uninstalled", str(script.parent))
+
+
+def schedule_steam_filter(username, user_home, *, remove=False):
+    script = Path(__file__).resolve().with_name("steam_controller_filter.py")
+    _schedule_user_task(username, user_home, script, "remove" if remove else "ensure", str(script.parent))
 
 
 async def call(username, user_home, action, *args):

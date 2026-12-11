@@ -45,6 +45,11 @@ class Plugin:
         self.buttons = {}
         self.profiles = {}
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
+        if self.rgb.steam_supported:
+            try:
+                ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
+            except Exception as error:
+                decky.logger.warning("Filtre des manettes Steam : %s", error)
         self.fan = fan_control.FanControl(self.dir / "fan-control.json", decky.logger,
                                           fan_logic, joystick_rgb.suspend_offset,
                                           joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
@@ -627,6 +632,11 @@ class Plugin:
                 await asyncio.to_thread(handle_gyro.HandleGyro(None).schedule_restore)
             except Exception as error:
                 decky.logger.error("Restauration différée des capteurs : %s", error)
+        try:
+            if self.rgb.steam_supported:
+                ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME, remove=True)
+        except Exception as error:
+            decky.logger.warning("Retrait du filtre des manettes Steam : %s", error)
         try:
             ogui_bridge.schedule_removal(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
         except Exception as error:

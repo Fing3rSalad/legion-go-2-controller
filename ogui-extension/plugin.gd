@@ -1,12 +1,13 @@
 extends Plugin
 
 const PROTOCOL := 1
-const EXTENSION_VERSION := "0.1.6"
+const EXTENSION_VERSION := "0.1.7"
 const PLUGIN_ID := "legion-gyro-ogui"
 const ARCHIVE := "user://plugins/legion-gyro-ogui.zip"
 const TARGET_JOURNAL := "user://plugins/legion-gyro-ogui-target.json"
 const TARGETS := ["xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"]
 const TARGET_KEY := "gamepad_profile_target"
+const GAMEPAD_SETTINGS_SCRIPT := "res://core/ui/card_ui/gamepad/gamepad_settings.gd"
 
 var _settings: SettingsManager
 var _launcher: LaunchManager
@@ -36,6 +37,7 @@ func _ready() -> void:
 		return
 	_session = Crypto.new().generate_random_bytes(16).hex_encode()
 	_recover_target()
+	_sync_startup_target.call_deferred()
 	var timer := Timer.new()
 	timer.wait_time = 0.25
 	timer.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -99,8 +101,10 @@ func _set_temporary(target: String, backend_pid: int, fallback: String) -> Strin
 	if not DirAccess.dir_exists_absolute("/proc/" + str(backend_pid)):
 		return "owner_missing"
 	var section := _game_section()
-	if not section.is_empty() and _settings.get_value(section, TARGET_KEY, "") != "":
+	var game_target: String = _settings.get_value(section, TARGET_KEY, "") if not section.is_empty() else ""
+	if not game_target.is_empty():
 		_restore()
+		_sync_gamepad_settings(game_target)
 		return "game_override"
 	var previous: Variant = _settings.get_value("input", TARGET_KEY, null)
 	if _temporary.is_empty():
@@ -196,6 +200,24 @@ func _forget_target() -> void:
 	_recorded_targets = []
 
 
+func _sync_startup_target() -> void:
+	var section := _game_section()
+	var target: String = _settings.get_value(section, TARGET_KEY, "") if not section.is_empty() else ""
+	if target.is_empty():
+		target = str(_settings.get_value("input", TARGET_KEY, ""))
+	_sync_gamepad_settings(target)
+
+
+func _sync_gamepad_settings(target: String) -> void:
+	if target not in TARGETS:
+		return
+	# OGUI 0.46.1 uses this scene's cached target when a composite device appears.
+	for settings in get_tree().root.find_children("GamepadSettings", "Control", true, false):
+		var script := settings.get_script() as Script
+		if script and script.resource_path == GAMEPAD_SETTINGS_SCRIPT:
+			settings.set("profile_gamepad", target)
+
+
 func _apply_device(target: String, restoring: bool, keep_active := false) -> String:
 	var profile: String = _settings.get_value("input", "gamepad_profile",
 		"user://data/gamepad/profiles/global_default.json")
@@ -204,6 +226,7 @@ func _apply_device(target: String, restoring: bool, keep_active := false) -> Str
 		var game_target: String = _settings.get_value(section, TARGET_KEY, "")
 		if not game_target.is_empty():
 			if not restoring:
+				_sync_gamepad_settings(game_target)
 				return "game_override"
 			target = game_target
 		var app_profile: String = _settings.get_value(section, "gamepad_profile", "")
@@ -213,6 +236,7 @@ func _apply_device(target: String, restoring: bool, keep_active := false) -> Str
 		if device.name == "Lenovo Legion Go 2":
 			if target not in TARGETS:
 				return "save_failed"
+			_sync_gamepad_settings(target)
 			if keep_active:
 				var gamepad_targets: Array[String] = []
 				for active in device.get_target_devices():

@@ -36,6 +36,7 @@ SOURCES = (
     "profile_route.py",
     "relay.py",
     "rollup.config.js",
+    "steam_controller_filter.py",
     "src/fan.tsx",
     "src/game-profile.tsx",
     "src/gyro-test.tsx",

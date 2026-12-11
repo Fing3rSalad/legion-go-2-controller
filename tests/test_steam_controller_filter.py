@@ -1,0 +1,92 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from steam_controller_filter import CONTROLLERS, SteamFilter, read_entry
+
+
+EMPTY = b'"InstallConfigStore"\n{\n\t"Unrelated"\t"keep"\n}\n'
+
+
+class SteamControllerFilterTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(TemporaryDirectory()))
+        self.filter = SteamFilter(self.home)
+        self.config = self.filter.config
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(EMPTY)
+        self.steam_pid = self.enterContext(patch("steam_controller_filter.steam_pid", return_value=None))
+        self.enterContext(patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(self.home)}))
+
+    def ids(self):
+        return read_entry(self.config.read_bytes())[1]
+
+    def test_round_trip_removes_only_the_new_entry(self):
+        self.filter.apply_if_closed(remove=False)
+        self.assertEqual(self.ids(), list(CONTROLLERS))
+        self.filter.apply_if_closed(remove=False)
+        self.filter.apply_if_closed(remove=True)
+        self.assertEqual(self.config.read_bytes(), EMPTY)
+        self.assertFalse(self.filter.record.exists())
+
+    def test_keeps_existing_entries_and_new_entries_from_other_tools(self):
+        original = EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"1234/5678,17EF/61EB"\n}\n')
+        self.config.write_bytes(original)
+        self.filter.apply_if_closed(remove=False)
+        self.assertEqual(self.ids(), ["1234/5678", "17EF/61EB", "17ef/61ed"])
+        self.assertEqual(json.loads(self.filter.record.read_text())["added"], ["17ef/61ed"])
+        self.config.write_bytes(self.config.read_bytes().replace(b'17ef/61ed"', b'17ef/61ed,1111/2222"'))
+        self.filter.apply_if_closed(remove=True)
+        self.assertEqual(self.ids(), ["1234/5678", "17EF/61EB", "1111/2222"])
+
+    def test_does_not_touch_steam_configuration_until_client_exits(self):
+        self.steam_pid.return_value = 1234
+        self.assertEqual(self.filter.apply_if_closed(remove=False), 1234)
+        self.assertEqual(self.config.read_bytes(), EMPTY)
+        self.assertFalse(self.filter.record.exists())
+        self.steam_pid.return_value = None
+        self.filter.apply_if_closed(remove=False)
+        self.steam_pid.return_value = 4321
+        self.assertEqual(self.filter.apply_if_closed(remove=True), 4321)
+        self.assertEqual(self.ids(), list(CONTROLLERS))
+        self.steam_pid.return_value = None
+        self.filter.apply_if_closed(remove=True)
+        self.assertEqual(self.config.read_bytes(), EMPTY)
+
+    def test_install_waits_for_existing_client_then_writes_once(self):
+        plugin = self.home / "plugin"
+        plugin.mkdir()
+        self.steam_pid.side_effect = [1234, None]
+        with patch("steam_controller_filter.wait_for_steam") as wait:
+            self.filter.run(plugin, remove=False)
+        wait.assert_called_once_with(1234)
+        self.assertEqual(self.ids(), list(CONTROLLERS))
+
+    def test_plugin_update_does_not_remove_filter(self):
+        plugin = self.home / "plugin"
+        plugin.mkdir()
+        self.filter.apply_if_closed(remove=False)
+        first_sleep = True
+
+        def replace_plugin(_):
+            nonlocal first_sleep
+            if first_sleep:
+                plugin.rmdir()
+                first_sleep = False
+            else:
+                plugin.mkdir()
+
+        with patch("steam_controller_filter.time.sleep", side_effect=replace_plugin):
+            self.filter.run(plugin, remove=True)
+        self.assertEqual(self.ids(), list(CONTROLLERS))
+        self.assertTrue(self.filter.record.exists())
+
+    def test_uninstall_preserves_a_manual_filter_for_both_ids(self):
+        manual = EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"17ef/61eb,17ef/61ed"\n}\n')
+        self.config.write_bytes(manual)
+        self.filter.apply_if_closed(remove=False)
+        self.filter.apply_if_closed(remove=True)
+        self.assertEqual(self.config.read_bytes(), manual)
+        self.assertFalse(self.filter.record.exists())
