@@ -2,12 +2,24 @@
 
 [Français](README.fr.md)
 
-Decky plugin for the Lenovo Legion Go 2 on Bazzite. Choose the active gyro and virtual controller, remap the left controller buttons, adjust joystick lighting and set the fan speed or curve. It also hides the duplicate **Generic X-Box pad** in Steam to prevent double inputs in local multiplayer.
+Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Quick Access Menu.
 
 <p>
   <img src="docs/capturetop.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller and gyroscope settings" width="47%">
   <img src="docs/capturebottom.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the left controller buttons and joystick RGB settings" width="47%">
 </p>
+
+## Features
+
+| Feature | What it does |
+| :--- | :--- |
+| **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
+| **[Gyro settings and tester](#controls)** | Choose Default, Right, Left or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
+| **[Additional buttons](#controls)** | Map the two extra left-controller buttons to F1–F12, Insert, End, Esc or Tab. |
+| **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
+| **[Fan control](#fan-control)** | Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
+| **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
+| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source and button mappings per game. Global settings return when the game closes. |
 
 ## Requirements
 

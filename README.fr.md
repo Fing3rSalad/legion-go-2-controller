@@ -1,6 +1,23 @@
 # Legion Go 2 Controller
 
-Plugin Decky indépendant pour la Legion Go 2 sous Bazzite. Choisis les capteurs de mouvement, la manette virtuelle et les actions des boutons supplémentaires, règle l’éclairage des joysticks et personnalise la ventilation (courbe ou vitesse fixe). Le plugin masque aussi le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées en multijoueur local.
+Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le menu d’accès rapide de Steam.
+
+<p>
+  <img src="docs/capturetop.jpg" alt="Réglages de la manette virtuelle et du gyroscope dans le menu d’accès rapide de Steam" width="47%">
+  <img src="docs/capturebottom.jpg" alt="Réglages des boutons du contrôleur gauche et de l’éclairage des joysticks" width="47%">
+</p>
+
+## Fonctionnalités
+
+| Fonction | Ce qu’elle permet |
+| :--- | :--- |
+| **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
+| **[Réglages et test du gyroscope](#installation)** | Choisir Défaut, Droite, Gauche ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
+| **[Boutons supplémentaires](#boutons-du-contrôleur-gauche)** | Affecter les deux boutons supplémentaires du contrôleur gauche à F1–F12, Inser, Fin, Échap ou Tab. |
+| **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
+| **[Ventilation](#ventilateur)** | Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
+| **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
+| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro et les boutons par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 
 L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
 
