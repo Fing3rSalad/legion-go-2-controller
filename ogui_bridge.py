@@ -59,7 +59,21 @@ def schedule_removal(username, user_home):
 
 def schedule_steam_filter(username, user_home, *, remove=False):
     script = Path(__file__).resolve().with_name("steam_controller_filter.py")
-    _schedule_user_task(username, user_home, script, "remove" if remove else "ensure", str(script.parent))
+    if not remove or os.geteuid() != 0:
+        _schedule_user_task(username, user_home, script, "remove" if remove else "ensure", str(script.parent))
+        return
+
+    # Decky can kill the plugin and its subprocesses during uninstall.
+    # Hand removal to PID 1, but keep the worker under the Steam user's UID.
+    session = _session_user(username, user_home)
+    subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
+         "--description=Remove Legion Go 2 Steam controller filter",
+         f"--uid={session['user']}", f"--gid={session['group']}",
+         *(f"--setenv={key}={value}" for key, value in session["env"].items()),
+         "/usr/bin/python3", "-I", "-c", script.read_text(encoding="utf-8"), "remove", str(script.parent)],
+        check=True, timeout=3,
+    )
 
 
 async def call(username, user_home, action, *args):

@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import ogui_bridge
 from steam_controller_filter import CONTROLLERS, SteamFilter, read_entry
 
 
@@ -90,3 +91,27 @@ class SteamControllerFilterTests(unittest.TestCase):
         self.filter.apply_if_closed(remove=True)
         self.assertEqual(self.config.read_bytes(), manual)
         self.assertFalse(self.filter.record.exists())
+
+    def test_uninstall_uses_steam_exit_even_during_update_grace_period(self):
+        plugin = self.home / "plugin"
+        self.filter.apply_if_closed(remove=False)
+        self.steam_pid.side_effect = [1234, None, None]
+        with patch("steam_controller_filter.time.monotonic", return_value=0):
+            self.filter.run(plugin, remove=True)
+        self.assertEqual(self.config.read_bytes(), EMPTY)
+        self.assertFalse(self.filter.record.exists())
+
+    def test_removal_is_handed_to_systemd_under_the_steam_user(self):
+        session = {"env": {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.home)},
+                   "user": 1000, "group": 1000}
+        with patch("ogui_bridge.os.geteuid", return_value=0, create=True), \
+                patch("ogui_bridge._session_user", return_value=session), \
+                patch("ogui_bridge.subprocess.run") as launch:
+            ogui_bridge.schedule_steam_filter("player", self.home, remove=True)
+        args = launch.call_args.args[0]
+        self.assertEqual(args[0], "/usr/bin/systemd-run")
+        self.assertIn("--uid=1000", args)
+        self.assertIn("--gid=1000", args)
+        self.assertIn(f"--setenv=HOME={self.home}", args)
+        self.assertIn("class SteamFilter:", args[-3])
+        self.assertEqual(args[-2], "remove")

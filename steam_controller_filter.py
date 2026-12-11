@@ -89,7 +89,7 @@ class SteamFilter:
         self.config = home / ".local/share/Steam/config/config.vdf"
         self.record = self.config.with_name("legion-go-2-controller-filter.json")
 
-    def apply_if_closed(self, *, remove):
+    def apply_if_closed(self, *, remove, plugin_dir=None):
         # Steam rewrites config.vdf when exiting. Return the PID to wait for if active.
         if not self.config.is_file() or (remove and not self.record.is_file()):
             return None
@@ -98,6 +98,8 @@ class SteamFilter:
         with lock_path.open("a") as lock:
             if os.name == "posix":
                 fcntl.flock(lock, fcntl.LOCK_EX)
+            if plugin_dir is not None and plugin_dir.is_dir() == remove:
+                return None
             data = self.config.read_bytes()
             entry, ids = read_entry(data)
             record = json.loads(self.record.read_text()) if self.record.is_file() else {}
@@ -129,7 +131,9 @@ class SteamFilter:
 
     def run(self, plugin_dir, *, remove):
         if remove:
-            # Decky also removes the plugin directory during updates.
+            # Decky briefly removes the directory during updates. If Steam is
+            # exiting anyway, use that window before the next client starts.
+            original_steam = steam_pid(self.home)
             start = time.monotonic()
             missing = None
             while True:
@@ -139,11 +143,11 @@ class SteamFilter:
                         return
                 else:
                     missing = now if missing is None else missing
-                    if now - missing >= 15:
+                    if now - missing >= 15 or (original_steam and steam_pid(self.home) is None):
                         break
                 time.sleep(.25)
         while plugin_dir.is_dir() != remove:
-            pid = self.apply_if_closed(remove=remove)
+            pid = self.apply_if_closed(remove=remove, plugin_dir=plugin_dir)
             if pid is None:
                 return
             wait_for_steam(pid)

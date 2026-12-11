@@ -627,16 +627,16 @@ class Plugin:
     async def _unload(self):
         self.closing = True
         # Hand off restoration before touching hardware that can block during unload.
-        if getattr(self, "has_root", False):
-            try:
-                await asyncio.to_thread(handle_gyro.HandleGyro(None).schedule_restore)
-            except Exception as error:
-                decky.logger.error("Restauration différée des capteurs : %s", error)
         try:
             if self.rgb.steam_supported:
                 ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME, remove=True)
         except Exception as error:
             decky.logger.warning("Retrait du filtre des manettes Steam : %s", error)
+        if getattr(self, "has_root", False):
+            try:
+                await asyncio.to_thread(handle_gyro.HandleGyro(None).schedule_restore)
+            except Exception as error:
+                decky.logger.error("Restauration différée des capteurs : %s", error)
         try:
             ogui_bridge.schedule_removal(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
         except Exception as error:

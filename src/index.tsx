@@ -326,7 +326,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.2</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.3</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
