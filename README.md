@@ -49,6 +49,8 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 - **Fan control** offers a fixed speed, a shared curve, or separate curves for each firmware power mode.
 - **Duplicate controller filtering** automatically hides the Legion Go 2’s **Generic X-Box pad** entry in Steam. The selected virtual controller remains available.
 
+Choose **Left** or **Right** when aiming with one detached controller. You have more freedom to rotate it in one hand, and moving the other controller won’t affect your aim. When both controllers are attached and move together, **Default** is usually sufficient.
+
 Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
 
 ## Hide the duplicate Generic X-Box pad

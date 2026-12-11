@@ -42,6 +42,8 @@ Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom d
 
 Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber continue de transmettre le mouvement à la manette virtuelle. Le choix global est réappliqué automatiquement au démarrage et le plugin attend le retour des manettes après une déconnexion.
 
+Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les deux manettes sont attachées et bougent ensemble, **Défaut** suffit généralement.
+
 ## Profils par jeu
 
 Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro et de boutons gauches sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
