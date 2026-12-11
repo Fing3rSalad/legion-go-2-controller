@@ -1,6 +1,6 @@
 # Legion Go 2 Controller
 
-Plugin Decky indépendant pour la Legion Go 2 sous Bazzite. Il permet de choisir les capteurs de mouvement, la manette virtuelle et les actions des boutons supplémentaires, ainsi que de régler l’éclairage des joysticks et la ventilation.
+Plugin Decky indépendant pour la Legion Go 2 sous Bazzite. Choisis les capteurs de mouvement, la manette virtuelle et les actions des boutons supplémentaires, règle l’éclairage des joysticks et personnalise la ventilation (courbe ou vitesse fixe). Le plugin masque aussi le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées en multijoueur local.
 
 L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
 
@@ -48,9 +48,19 @@ La section **Manette virtuelle** affiche la cible exposée par InputPlumber. App
 
 La désinstallation de Legion Go 2 Controller retire l’extension et rétablit l’état d’origine des capteurs. Si les manettes sont éteintes, une tâche temporaire attend leur reconnexion pendant le démarrage en cours. OpenGamepadUI conserve la dernière manette virtuelle globale.
 
-Le plugin ajoute aussi la manette physique de la Legion Go 2 à la liste des périphériques ignorés par Steam, afin d’éviter les doublons en multijoueur local. Si le filtre est en attente, utilise **Relancer Steam** en haut du plugin. Après désinstallation, relance Steam pour retirer les entrées ajoutées par le plugin. Les entrées déjà présentes sont conservées.
-
 La cible Xbox One Elite ne transmet pas de mouvement gyro. Le choix des capteurs est conservé et s’applique de nouveau avec Steam Deck ou DualSense Edge.
+
+## Masquage du Generic X-Box pad en double
+
+Le filtre passe par la liste des périphériques ignorés par Steam. Les commandes physiques continuent de fonctionner via InputPlumber et la manette virtuelle choisie reste visible dans Steam. Si le filtre est en attente après une installation, une réinstallation ou une mise à jour, sélectionne **Relancer Steam** en haut du plugin. Le bouton lié au filtre disparaît une fois les deux entrées présentes.
+
+Après désinstallation, relance Steam pour retirer les entrées ajoutées par le plugin. Les entrées déjà présentes sont conservées.
+
+## Ventilateur
+
+Le contrôle du ventilateur est désactivé par défaut. Dans **Ventilateur → Contrôle du ventilateur → Réglages**, choisis une vitesse fixe, une courbe commune ou une courbe pour chacun des quatre modes de puissance du micrologiciel. Les courbes peuvent fonctionner par paliers ou par interpolation, avec ou sans lissage. Sélectionne **Appliquer** pour enregistrer. Utilise un seul outil de ventilation à la fois.
+
+Désactiver l’interrupteur rend le contrôle au micrologiciel. Une tâche temporaire lui rend aussi la main quand Decky arrête le plugin lors d’une désinstallation, d’une mise à jour ou d’un arrêt normal.
 
 ## Dépannage
 
@@ -59,10 +69,6 @@ Le plugin ne remplace pas un profil Steam Input, et il nécessite une cible virt
 ## Crédits
 
 Le code de ce plugin a été écrit par OpenAI Codex. Fing3rSalad a défini les fonctionnalités, guidé le développement, testé le plugin sur sa Legion Go 2 et maintient ce dépôt.
-
-## Ventilateur
-
-Le contrôle du ventilateur est désactivé par défaut. Dans **Ventilateur → Contrôle du ventilateur → Réglages**, tu peux modifier la courbe commune ou attribuer une courbe à chacun des quatre modes de puissance. Les réglages incluent le choix entre paliers et interpolation, le lissage et une vitesse fixe. Les modifications prennent effet après **Appliquer**. Utilise un seul outil de ventilation à la fois. Désactiver l’interrupteur rend le contrôle au micrologiciel.
 
 Le moteur reprend du code GPLv3 de [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control), créé par Luke Cama (Rodpad), et du [fork de codingadventures](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist a contribué à la rétro-ingénierie du contrôleur embarqué. Cette intégration adapte le cycle de vie, la détection du réveil et la protection thermique.
 

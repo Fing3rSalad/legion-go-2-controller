@@ -2,7 +2,7 @@
 
 [Français](README.fr.md)
 
-Decky plugin for the Lenovo Legion Go 2 on Bazzite. It lets you choose which physical gyro drives motion input, switch the virtual controller, remap the two buttons on the left controller, and adjust the joystick ring lighting.
+Decky plugin for the Lenovo Legion Go 2 on Bazzite. Choose the active gyro and virtual controller, remap the left controller buttons, adjust joystick lighting and set the fan speed or curve. It also hides the duplicate **Generic X-Box pad** in Steam to prevent double inputs in local multiplayer.
 
 <p>
   <img src="docs/capturetop.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller and gyroscope settings" width="47%">
@@ -34,10 +34,22 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 - **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
 - **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
+- **Fan control** offers a fixed speed, a shared curve, or separate curves for each firmware power mode.
+- **Duplicate controller filtering** automatically hides the Legion Go 2’s **Generic X-Box pad** entry in Steam. The selected virtual controller remains available.
 
 Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
 
-The plugin also adds the physical Legion Go 2 controller to Steam’s ignore list to prevent duplicate players in local multiplayer. If the filter is pending, use **Restart Steam** at the top of the plugin. After uninstalling, restart Steam to remove the entries added by the plugin. Existing entries are preserved.
+## Hide the duplicate Generic X-Box pad
+
+The filter changes Steam’s controller ignore list. The physical controls keep working through InputPlumber and the selected virtual controller remains visible in Steam. If the filter is pending after installation, reinstallation or an update, use **Restart Steam** at the top of the plugin. The button for the filter disappears once both entries are present.
+
+After uninstalling, restart Steam to remove the filter entries added by the plugin. Existing entries are preserved.
+
+## Fan control
+
+Fan control is off by default. From **Fan → Fan control → Fan settings**, choose a fixed speed or edit a shared curve or separate curves for the four firmware power modes. Curve settings include stepped or interpolated speeds and smoothing. Select **Apply** to save changes. Use one fan-control utility at a time.
+
+Turning the switch off returns control to the firmware. A temporary task also returns control to the firmware when Decky stops the plugin during uninstall, an update or a normal shutdown.
 
 ## Game profiles
 
@@ -55,6 +67,12 @@ For a bug or suggestion, [open an issue](../../issues/new/choose). For a gyro bu
 
 OpenAI Codex wrote the plugin code. Fing3rSalad defined the features, guided development, tested the plugin on his Legion Go 2, and maintains this repository.
 
+The fan controller uses GPLv3 code from [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control) by Luke Cama (Rodpad) and the [codingadventures fork](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist contributed to reverse-engineering the embedded controller. The integrated version adapts lifecycle management, wake detection and thermal protection.
+
+Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).
+
+The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](LICENSE.MIT) and the existing third-party license notices are included. The installable archive contains the corresponding sources and build scripts.
+
 ## Build
 
 ```sh
@@ -64,13 +82,3 @@ python3 package_release.py
 ```
 
 The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
-
-## Fan control
-
-Fan control is off by default. From **Fan → Fan control → Fan settings**, edit the shared curve or assign curves to the four firmware power modes. Choose stepped or interpolated curves, smoothing, or a fixed speed. Changes take effect when you select **Apply**. Use one fan-control utility at a time. Turning the switch off returns control to the firmware.
-
-The fan controller uses GPLv3 code from [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control) by Luke Cama (Rodpad) and the [codingadventures fork](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist contributed to reverse-engineering the embedded controller. The integrated version adapts lifecycle management, wake detection and thermal protection.
-
-The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](LICENSE.MIT) and the existing third-party license notices are included. The installable archive contains the corresponding sources and build scripts.
-
-Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).
