@@ -1,5 +1,7 @@
 """Read the virtual gamepad exposed by InputPlumber for the Legion Go 2."""
 
+from functools import lru_cache
+from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -9,12 +11,23 @@ SERVICE = "org.shadowblip.InputPlumber"
 ROOT = "/org/shadowblip/InputPlumber"
 COMPOSITE_IFACE = "org.shadowblip.Input.CompositeDevice"
 TARGET_IFACE = "org.shadowblip.Input.Target"
+PRODUCT_NAME = Path("/sys/class/dmi/id/product_name")
 TARGET_NAMES = {
     "xbox-elite": "Xbox One Elite",
     "ds5-edge": "DualSense Edge",
     "deck-uhid": "Steam Deck",
     "hori-steam": "Horipad Steam Controller",
 }
+
+
+@lru_cache(maxsize=1)
+def composite_name():
+    try:
+        if PRODUCT_NAME.read_text(encoding="ascii").strip() == "83E1":
+            return "Lenovo Legion Go"
+    except (OSError, ValueError):
+        pass
+    return "Lenovo Legion Go 2"
 
 
 def busctl(*args):
@@ -33,6 +46,7 @@ def _read_string(path, interface, name, bus):
 
 
 def composite(bus=None):
+    name = composite_name()
     if bus is None:
         candidates = busctl("tree", SERVICE, "--list").splitlines()
     else:
@@ -45,10 +59,10 @@ def composite(bus=None):
     for line in candidates:
         path = line.strip()
         if re.fullmatch(ROOT + r"/CompositeDevice\d+", path):
-            if _read_string(path, COMPOSITE_IFACE, "Name", bus) == "Lenovo Legion Go 2":
+            if _read_string(path, COMPOSITE_IFACE, "Name", bus) == name:
                 paths.append(path)
     if len(paths) != 1:
-        raise RuntimeError("Manette Legion Go 2 introuvable ou ambiguë.")
+        raise RuntimeError(f"Manette {name} introuvable ou ambiguë.")
     return paths[0]
 
 

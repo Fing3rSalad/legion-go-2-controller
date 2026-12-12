@@ -55,6 +55,18 @@ class HandleGyroTests(unittest.TestCase):
         self.gyro.apply("native")
         self.assertEqual(self.state(), (True, True))
 
+    def test_persistent_recovery_keeps_original_values_after_reboot(self):
+        recovery = self.journal.with_name("settings.json")
+        self.gyro.apply("right")
+        HandleGyro(self.save, self.journal, self.driver, recovery=recovery).apply("right")
+        self.journal.unlink()
+        restarted = HandleGyro(self.save, self.journal, self.driver, recovery=recovery)
+        restarted.apply("left")
+        self.assertEqual(self.state(), (True, False))
+        restarted.apply("native")
+        self.assertEqual(self.state(), (True, True))
+        self.assertFalse(recovery.exists())
+
     def test_confirmed_mode_avoids_driver_reads_until_resume(self):
         offset = 0.0
         self.gyro.suspend_offset = lambda: offset
@@ -91,8 +103,9 @@ class HandleGyroTests(unittest.TestCase):
                 patch("handle_gyro.subprocess.run") as start:
             self.gyro.schedule_restore()
         command = start.call_args.args[0]
-        token = command[-1]
+        token, recovery = command[-2:]
         self.assertIn("systemd-run", command[0])
+        self.assertEqual(Path(recovery), self.journal)
         self.assertEqual(self.gyro.pending.read_text(), token)
         with patch("handle_gyro.time.sleep", side_effect=lambda _: left.write_text("false\n")):
             self.gyro.restore_when_ready(token)

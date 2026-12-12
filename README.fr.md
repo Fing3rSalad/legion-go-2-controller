@@ -15,7 +15,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[Réglages et test du gyroscope](#installation)** | Choisir Défaut, Droite, Gauche ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Boutons supplémentaires](#boutons-du-contrôleur-gauche)** | Affecter les deux boutons supplémentaires du contrôleur gauche à F1–F12, Inser, Fin, Échap ou Tab. |
 | **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
-| **[Ventilation](#ventilateur)** | Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
+| **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
 | **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro et les boutons par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 
@@ -23,7 +23,9 @@ L’interface suit la langue de Steam. Le français, l’anglais, l’allemand e
 
 ## Prérequis
 
-- Lenovo Legion Go 2 sous **Bazzite**, avec **Decky Loader** et la configuration **InputPlumber** de Bazzite.
+- **Lenovo Legion Go 2** sous **Bazzite**.
+- **Support expérimental** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. La section Ventilateur est absente sur la Legion Go 1.
+- **Decky Loader** et la configuration **InputPlumber** de Bazzite.
 - **OpenGamepadUI (OGUI)** pour changer de manette virtuelle. Installe l’extension OGUI facultative du plugin pour effectuer ce changement depuis Decky.
 
 Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les autres distributions ne sont pas pris en charge. Certaines fonctions peuvent y être indisponibles.

@@ -43,6 +43,30 @@ class FanControlTests(unittest.TestCase):
     def override_rpm(self):
         return self.registers.get(0xC6C8, 0) | (self.registers.get(0xC6C9, 0) << 8)
 
+    def test_original_legion_go_disables_fan_module(self):
+        dmi = self.fan.path.parent
+        (dmi / "product_version").write_text("Legion Go 8APU1")
+        (dmi / "product_name").write_text("83E1")
+        self.fan.available = False
+        with patch.object(fan_control, "_DMI", dmi):
+            self.fan.start()
+        self.assertFalse(self.fan.status()["modelSupported"])
+        self.assertFalse(self.fan.status()["available"])
+        self.assertTrue(self.fan.update({"enabled": True})["failed"])
+        self.assertEqual(self.writes, [])
+
+    def test_go2_still_exposes_fan_module(self):
+        dmi = self.fan.path.parent
+        with patch.object(fan_control, "_DMI", dmi), \
+                patch.object(fan_control.os, "geteuid", return_value=0, create=True), \
+                patch.object(fan_control.os.path, "exists", return_value=True):
+            for model in ("8ASP2", "8AHP2"):
+                with self.subTest(model=model):
+                    (dmi / "product_version").write_text(f"Legion Go 2 {model}")
+                    self.fan.start()
+                    self.assertTrue(self.fan.status()["modelSupported"])
+                    self.assertTrue(self.fan.status()["available"])
+
     def test_idle_and_disable_without_touching_another_controller(self):
         self.registers[0xC6C8] = 50
         self.assertIsNone(self.fan.tick())

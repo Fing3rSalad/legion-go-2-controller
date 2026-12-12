@@ -12,6 +12,7 @@ import uuid
 
 
 JOURNAL = Path("/run/legion-go-2-handle-gyro.json")
+RECOVERY_NAME = "gyro-baseline.json"
 DRIVER = Path("/sys/bus/hid/drivers/hid-lenovo-go")
 SIDES = ("left", "right")
 PRODUCT_IDS = {"61EB", "61EC", "61ED", "61EE"}
@@ -70,9 +71,10 @@ def write_switch(path, enabled):
 
 class HandleGyro:
     def __init__(self, atomic_json, journal=JOURNAL, driver=DRIVER,
-                 suspend_offset=lambda: None, suspend_threshold=.5):
+                 suspend_offset=lambda: None, suspend_threshold=.5, recovery=None):
         self.atomic_json = atomic_json
         self.journal = journal
+        self.recovery = recovery if recovery is not None else journal
         self.pending = journal.with_suffix(".pending")
         self.driver = driver
         self.suspend_offset = suspend_offset
@@ -101,7 +103,7 @@ class HandleGyro:
 
     def schedule_restore(self):
         # Decky gives unload five seconds. Only the worker may wait for the HID lock.
-        if not self.journal.is_file():
+        if not (self.recovery.is_file() or self.journal.is_file()):
             return
         token = uuid.uuid4().hex
         marker = self.pending.with_suffix(f".{token}.tmp")
@@ -113,7 +115,7 @@ class HandleGyro:
             subprocess.run(
                 ["/usr/bin/systemd-run", "--quiet", "--collect", "--property=Type=exec",
                  "--description=Restore Legion Go 2 motion sensors", "/usr/bin/python3", "-I",
-                 "-c", source, token],
+                 "-c", source, token, str(self.recovery)],
                 check=True, timeout=3,
             )
         except (OSError, subprocess.SubprocessError):
@@ -141,8 +143,12 @@ class HandleGyro:
 
     def _apply(self, mode):
         baseline = None
-        if self.journal.is_file():
+        if self.recovery.is_file():
+            baseline = json.loads(self.recovery.read_text(encoding="utf-8"))
+        elif self.journal.is_file():
             baseline = json.loads(self.journal.read_text(encoding="utf-8"))
+            if self.recovery != self.journal and mode != "native":
+                self.atomic_json(self.recovery, baseline)
         elif mode == "native":
             self.confirmed = None
             return
@@ -168,8 +174,8 @@ class HandleGyro:
         }
         if desired != current:
             if baseline is None:
-                # Save before writing so a restarted Decky can restore the original state.
-                self.atomic_json(self.journal, current)
+                # Save before writing. The settings directory survives a system reboot.
+                self.atomic_json(self.recovery, current)
             attempted = []
             try:
                 # Enable the newly selected sensor before disabling the other one.
@@ -187,10 +193,12 @@ class HandleGyro:
                 raise
         if mode == "native":
             self.journal.unlink(missing_ok=True)
+            if self.recovery != self.journal:
+                self.recovery.unlink(missing_ok=True)
         else:
             self.confirmed = (mode, device)
             self.confirmed_offset = offset
 
 
 if __name__ == "__main__":
-    HandleGyro(None).restore_when_ready(sys.argv[1])
+    HandleGyro(None, recovery=Path(sys.argv[2])).restore_when_ready(sys.argv[1])

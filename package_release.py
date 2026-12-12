@@ -33,6 +33,7 @@ SOURCES = (
     "package.json",
     "package_release.py",
     "plugin.json",
+    "power_button.py",
     "profile_route.py",
     "relay.py",
     "rollup.config.js",

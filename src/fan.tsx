@@ -26,6 +26,7 @@ type Settings = {
   curves: Record<Profile, Point[]>;
 };
 type FanStatus = Settings & {
+  modelSupported: boolean;
   available: boolean;
   failed: boolean;
   fault: boolean;
@@ -78,6 +79,8 @@ export function FanSection({t}: {t: Translate}) {
       setPending(false);
     }
   };
+  if ((!status && !failure) || status?.modelSupported === false) return null;
+
   return <PanelSection title={t("fan")}>
     <PanelSectionRow>
       <ToggleField label={t("fanControl")} checked={status?.enabled ?? false} disabled={!status?.available || pending}

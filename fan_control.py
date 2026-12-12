@@ -50,6 +50,7 @@ class FanControl:
         self.expected = set()
         self.lock = threading.RLock()
         self.settings = _defaults()
+        self.model_supported = False
         self.available = False
         self.closed = False
         self.sensor = None
@@ -71,6 +72,7 @@ class FanControl:
             except OSError:
                 continue
             if re.search(r"\b(?:8ASP2|8AHP2)\b", model):
+                self.model_supported = True
                 self.available = os.path.exists(_PORT) and os.geteuid() == 0
                 break
         if self.available:
@@ -118,7 +120,8 @@ class FanControl:
         return result
 
     def _snapshot(self, failed=False):
-        return {**self.settings, "available": self.available, "fault": self.fault, "conflict": self.conflict,
+        return {**self.settings, "modelSupported": self.model_supported,
+                "available": self.available, "fault": self.fault, "conflict": self.conflict,
                 "releasing": self.override and self.fault, "stats": self.telemetry, "failed": failed}
 
     def status(self):

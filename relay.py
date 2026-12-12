@@ -93,13 +93,13 @@ def write_map(path, mapping):
 def owner():
     return busctl("call", DBUS_SERVICE, DBUS_PATH, DBUS_SERVICE, "GetNameOwner", "s", SERVICE)
 
-def discover(require_motion_target=True):
+def discover(require_motion_target=True, *, composite_name="Lenovo Legion Go 2"):
     paths = [p for p in busctl("tree", SERVICE, "--list").splitlines()
              if re.fullmatch(r"/org/shadowblip/InputPlumber/CompositeDevice\d+", p.strip())]
     candidates = []
     for path in paths:
         path = path.strip()
-        if shlex.split(prop(path, "Name"))[-1] != "Lenovo Legion Go 2":
+        if shlex.split(prop(path, "Name"))[-1] != composite_name:
             continue
         if require_motion_target:
             caps = set(shlex.split(prop(path, "TargetCapabilities"))[2:])
@@ -408,8 +408,9 @@ def gyro_frame(packet, biases, now, output=None):
 class GyroReader:
     """Read-only access when Decky is not running the motion relay."""
 
-    def __init__(self, bias_file):
+    def __init__(self, bias_file, *, composite_name="Lenovo Legion Go 2"):
         self.bias_file = bias_file
+        self.composite_name = composite_name
         self.device = None
         self.next_discovery = 0
         self.last_packet = 0
@@ -422,7 +423,7 @@ class GyroReader:
                 if now < self.next_discovery:
                     return None
                 self.next_discovery = now + 1
-                _, _, self.device = discover(require_motion_target=False)
+                _, _, self.device = discover(require_motion_target=False, composite_name=self.composite_name)
                 self.last_packet = now
                 self.biases = dict.fromkeys(SIDES, (0, 0, 0))
                 if self.bias_file is not None:

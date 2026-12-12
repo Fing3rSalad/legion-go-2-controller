@@ -17,13 +17,15 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | **[Gyro settings and tester](#controls)** | Choose Default, Right, Left or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
 | **[Additional buttons](#controls)** | Map the two extra left-controller buttons to F1–F12, Insert, End, Esc or Tab. |
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
-| **[Fan control](#fan-control)** | Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
+| **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
 | **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source and button mappings per game. Global settings return when the game closes. |
 
 ## Requirements
 
-- Lenovo Legion Go 2 running **Bazzite** with **Decky Loader** and Bazzite’s **InputPlumber** setup.
+- **Lenovo Legion Go 2** running **Bazzite**.
+- **Experimental support** for the **Lenovo Legion Go 1** running **Bazzite** with **Legion Go 2 controllers**. The Fan section is unavailable on the Legion Go 1.
+- **Decky Loader** and Bazzite’s **InputPlumber** setup.
 - **OpenGamepadUI (OGUI)** for virtual controller switching. Install the plugin’s optional OGUI extension to switch controllers from Decky.
 
 The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and other distributions are unsupported, and some features may be unavailable on them.

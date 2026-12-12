@@ -282,7 +282,7 @@ function Content() {
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
       {(oguiState === "missing" || oguiState === "update") &&
-        <PanelSectionRow><ButtonItem disabled={busy} onClick={()=>invoke(installOgui)}>
+        <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={()=>invoke(installOgui)}>
           {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
         </ButtonItem></PanelSectionRow>}
       {!filterPending && oguiState === "waiting" && restartSteamButton}
@@ -338,7 +338,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.6</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.7</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

@@ -1,6 +1,7 @@
 """Decky backend for native gyro filtering and Legion Go 2 settings."""
 import asyncio
 from contextlib import closing
+from functools import partial
 import json
 import os
 import threading
@@ -28,6 +29,7 @@ game_profiles = _load_sibling("game_profiles")
 native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
 steam_controller_filter = _load_sibling("steam_controller_filter")
+power_button = _load_sibling("power_button")
 
 MODES = game_profiles.MODES
 
@@ -112,6 +114,13 @@ class Plugin:
         self.watch = asyncio.create_task(self._supervise())
         self.rgb_watch = asyncio.create_task(self.rgb.watch())
         self.fan_watch = asyncio.create_task(self._watch_fan())
+        self.power_button_watch = None
+        session_home = getattr(decky, "DECKY_USER_HOME", "")
+        if session_home and hasattr(time, "CLOCK_BOOTTIME"):
+            self.power_button_watch = asyncio.create_task(power_button.watch(
+                ogui_bridge.run_in_session, getattr(decky, "DECKY_USER", ""), session_home,
+                joystick_rgb.suspend_offset, joystick_rgb.SUSPEND_THRESHOLD_SECONDS, decky.logger,
+            ))
 
     async def _watch_fan(self):
         while not self.closing:
@@ -322,7 +331,7 @@ class Plugin:
             return None
         async with self.gyro_test_lock:
             if self.gyro_reader is None:
-                self.gyro_reader = self._relay_api().GyroReader(None)
+                self.gyro_reader = self._relay_api().GyroReader(None, composite_name=targets.composite_name())
             return await asyncio.to_thread(self.gyro_reader.sample)
 
     async def get_rgb_status(self):
@@ -459,11 +468,12 @@ class Plugin:
             if native_gyro.JOURNAL.is_file():
                 native_gyro.NativeGyro(self._relay_api()).restore()
             if self.gyro_filter is None:
-                if mode == "native" and not handle_gyro.JOURNAL.is_file():
+                recovery = self.dir / handle_gyro.RECOVERY_NAME
+                if mode == "native" and not (recovery.is_file() or handle_gyro.JOURNAL.is_file()):
                     return
                 self.gyro_filter = handle_gyro.HandleGyro(
                     self._relay_api().atomic_json, suspend_offset=joystick_rgb.suspend_offset,
-                    suspend_threshold=joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
+                    suspend_threshold=joystick_rgb.SUSPEND_THRESHOLD_SECONDS, recovery=recovery)
             self.gyro_filter.apply(mode, cancel_deferred=not self.closing)
 
     async def _refresh_gyro(self):
@@ -633,21 +643,27 @@ class Plugin:
 
     async def _unload(self):
         self.closing = True
-        # Start the independent handoffs together within Decky's unload timeout.
+        # Submit the handoffs before yielding. Decky can stall this event loop on socket EOF.
         user = getattr(decky, "DECKY_USER", "")
         home = decky.DECKY_USER_HOME
+        submit = asyncio.get_running_loop().run_in_executor
         handoffs = {"Vérification de la désinstallation OGUI":
-                    asyncio.to_thread(ogui_bridge.schedule_removal, user, home)}
+                    submit(None, ogui_bridge.schedule_removal, user, home)}
         if getattr(getattr(self, "rgb", None), "steam_supported", False):
-            handoffs["Retrait du filtre des manettes Steam"] = asyncio.to_thread(
-                ogui_bridge.schedule_steam_filter, user, home, remove=True)
+            handoffs["Retrait du filtre des manettes Steam"] = submit(
+                None, partial(ogui_bridge.schedule_steam_filter, user, home, remove=True))
         if getattr(self, "has_root", False):
-            handoffs["Restauration différée des capteurs"] = asyncio.to_thread(
-                handle_gyro.HandleGyro(None).schedule_restore)
+            handoffs["Restauration différée des capteurs"] = submit(
+                None, handle_gyro.HandleGyro(None, recovery=self.dir / handle_gyro.RECOVERY_NAME).schedule_restore)
+        power_button_watch = getattr(self, "power_button_watch", None)
+        if power_button_watch is not None:
+            power_button_watch.cancel()
         results = await asyncio.gather(*handoffs.values(), return_exceptions=True)
         for label, result in zip(handoffs, results):
             if isinstance(result, Exception):
                 decky.logger.warning("%s : %s", label, result)
+        if power_button_watch is not None:
+            await asyncio.gather(power_button_watch, return_exceptions=True)
         self._terminate_relay()
         fan_watch = getattr(self, "fan_watch", None)
         if fan_watch is not None:

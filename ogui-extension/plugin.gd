@@ -1,7 +1,7 @@
 extends Plugin
 
 const PROTOCOL := 1
-const EXTENSION_VERSION := "0.1.7"
+const EXTENSION_VERSION := "0.1.8"
 const PLUGIN_ID := "legion-gyro-ogui"
 const ARCHIVE := "user://plugins/legion-gyro-ogui.zip"
 const TARGET_JOURNAL := "user://plugins/legion-gyro-ogui-target.json"
@@ -21,6 +21,7 @@ var _owner := 0
 var _fallback := ""
 var _original: Variant = null
 var _recorded_targets: Array = []
+var _composite_name := "Lenovo Legion Go 2"
 
 
 func _ready() -> void:
@@ -35,6 +36,9 @@ func _ready() -> void:
 	_input_plumber = load("res://core/systems/input/input_plumber.tres") as InputPlumberInstance
 	if not _settings or not _launcher or not _input_plumber:
 		return
+	var product_name := FileAccess.open("/sys/class/dmi/id/product_name", FileAccess.READ)
+	if product_name and product_name.get_as_text().strip_edges() == "83E1":
+		_composite_name = "Lenovo Legion Go"
 	_session = Crypto.new().generate_random_bytes(16).hex_encode()
 	_recover_target()
 	_sync_startup_target.call_deferred()
@@ -233,7 +237,7 @@ func _apply_device(target: String, restoring: bool, keep_active := false) -> Str
 		if not app_profile.is_empty():
 			profile = app_profile
 	for device: CompositeDevice in _input_plumber.get_composite_devices():
-		if device.name == "Lenovo Legion Go 2":
+		if device.name == _composite_name:
 			if target not in TARGETS:
 				return "save_failed"
 			_sync_gamepad_settings(target)

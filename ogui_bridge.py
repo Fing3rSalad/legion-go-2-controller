@@ -18,6 +18,7 @@ PLUGIN_ID = "legion-gyro-ogui"
 TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
 PROTOCOL = 1
 PREVIOUS_EXTENSION_SHA256 = {
+    "1ccc425540220303a62260fec576f238ae6c028ff98b95b8bb4be2ab056f8ed1",
     "7d1ee13db022393f63bca69e82c83e2a6abf36d06024974b51f2a9fff5444773",
     "4a08fc95f848f476318b918a64e1ec0741b289b80fd3ccc0daa75f47634577ca",
     "4a9d2e4f6780597886de4916673f90da37235dab84823882385905fb2a603230",
@@ -75,9 +76,9 @@ def schedule_steam_filter(username, user_home, *, remove=False):
                         description=f"{description} Legion Go 2 Steam controller filter")
 
 
-async def call(username, user_home, action, *args):
+async def run_in_session(username, user_home, *command):
     process = await asyncio.create_subprocess_exec(
-        "/usr/bin/python3", "-I", str(Path(__file__).resolve()), action, *args,
+        *command,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         **_session_user(username, user_home),
     )
@@ -88,7 +89,14 @@ async def call(username, user_home, action, *args):
             process.kill()
         await process.wait()
         raise
-    if process.returncode:
+    return process.returncode, output, error
+
+
+async def call(username, user_home, action, *args):
+    returncode, output, error = await run_in_session(
+        username, user_home, "/usr/bin/python3", "-I", str(Path(__file__).resolve()), action, *args,
+    )
+    if returncode:
         if output:
             raise RuntimeError(json.loads(output)["error"])
         raise RuntimeError(error.decode(errors="replace").strip())
