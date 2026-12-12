@@ -86,7 +86,10 @@ async def run_in_session(username, user_home, *command):
         output, error = await asyncio.wait_for(process.communicate(), timeout=8)
     except (TimeoutError, asyncio.CancelledError):
         if process.returncode is None:
-            process.kill()
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
         await process.wait()
         raise
     return process.returncode, output, error
@@ -164,14 +167,23 @@ class Bridge:
 
         # Use the same command forwarder as Bazzite's Steam launcher. After
         # Steam exits, OGUI shuts down and the normal session relogin reloads it.
+        self._send_to_steam("-shutdown")
+        return {"requested": True}
+
+    def open_steam_keyboard(self):
+        self._send_to_steam("steam://open/keyboard")
+        return {"requested": True}
+
+    @staticmethod
+    def _send_to_steam(command):
+        steam_dir = Path.home() / ".steam"
         remote = steam_dir / "root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"
         if not (steam_dir / "steam.pipe").is_fifo() or not os.access(remote, os.X_OK):
-            raise RuntimeError("La commande de relance de Steam est indisponible.")
+            raise RuntimeError("Le canal de commande Steam est indisponible.")
         try:
-            subprocess.run([str(remote), "-shutdown"], capture_output=True, check=True, timeout=4)
+            subprocess.run([str(remote), command], capture_output=True, check=True, timeout=4)
         except (subprocess.SubprocessError, OSError):
-            raise RuntimeError("Steam n’a pas accepté la demande de fermeture.") from None
-        return {"requested": True}
+            raise RuntimeError("Steam n’a pas accepté la commande.") from None
 
     def remove_if_uninstalled(self, decky_plugin_dir, *, wait=10, grace=15, interval=0.25):
         """Decky can remove the directory temporarily when replacing a plugin."""
@@ -264,7 +276,8 @@ if __name__ == "__main__":
                     Path(__file__).with_name(f"{PLUGIN_ID}.zip"))
     actions = {"status": bridge.status, "install": bridge.install, "select": bridge.select,
                "temporary": bridge.temporary,
-               "upgrade": bridge.upgrade, "restart_steam": bridge.restart_steam}
+               "upgrade": bridge.upgrade, "restart_steam": bridge.restart_steam,
+               "open_steam_keyboard": bridge.open_steam_keyboard}
     try:
         print(json.dumps(actions[sys.argv[1]](*sys.argv[2:])))
     except (OSError, RuntimeError) as error:

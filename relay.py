@@ -529,8 +529,10 @@ class Timing:
 
 
 def run_buttons_only(profile_route, buttons, seconds):
+    from steam_keyboard import KeyboardShortcut
     from targets import composite
 
+    keyboard = KeyboardShortcut() if "SteamKeyboard" in buttons.values() else None
     sd = SD()
     try:
         routing = profile_route.ProfileRouting(composite(), owner(), busctl, sd.inputplumber_owner, atomic_json,
@@ -539,22 +541,27 @@ def run_buttons_only(profile_route, buttons, seconds):
         while not STOP and (not seconds or time.monotonic() - start < seconds):
             if routing.ensure():
                 print("BUTTONS ACTIVE", flush=True)
-            time.sleep(.5)
+            if keyboard is None:
+                time.sleep(.5)
+            else:
+                keyboard.wait(.5, lambda: print("OPEN STEAM KEYBOARD", flush=True))
     finally:
+        if keyboard is not None:
+            keyboard.close()
         sd.close()
         if profile_route.recover(busctl, owner):
             print("Profil OpenGamepadUI restauré.", flush=True)
 
 
 def main():
-    from button_keys import KEYS
+    from button_keys import ACTIONS, BUTTON_SOURCES
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", choices=["native", "left", "right", "both"])
     parser.add_argument("--routing", choices=["filter", "profile"], default="filter")
     parser.add_argument("--decky-parent", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--desktop-key", choices=KEYS)
-    parser.add_argument("--page-key", choices=KEYS)
+    for button in BUTTON_SOURCES:
+        parser.add_argument(f"--{button}-key", dest=button, choices=ACTIONS)
     parser.add_argument("--seconds", type=int, default=180, help="Durée maximale du test (0 = continu, défaut 180)")
     parser.add_argument("--gyro-gain", type=float, default=1.0, help="Gain relatif")
     parser.add_argument("--bias-file", type=Path)
@@ -567,7 +574,7 @@ def main():
     parser.add_argument("--roll-mix", type=float, default=1.0, help="Poids signé du roulis en mode portable (défaut 1)")
 
     args = parser.parse_args()
-    buttons = {button: key for button, key in (("desktop", args.desktop_key), ("page", args.page_key)) if key}
+    buttons = {button: getattr(args, button) for button in BUTTON_SOURCES if getattr(args, button)}
     if buttons and args.routing != "profile":
         parser.error("Les boutons configurés nécessitent le routage par profil.")
     if not (0 <= args.seconds <= 900 and math.isfinite(args.gyro_gain)

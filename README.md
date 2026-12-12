@@ -15,7 +15,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | :--- | :--- |
 | **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
 | **[Gyro settings and tester](#controls)** | Choose Default, Right, Left or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
-| **[Additional buttons](#controls)** | Map the two extra left-controller buttons to F1–F12, Insert, End, Esc or Tab. |
+| **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
 | **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
@@ -55,7 +55,7 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Default, Right, Left and Both. The plugin selects the motion sensors through the Lenovo HID driver, and InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
 - **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
-- **Left controller buttons** can be mapped to F1–F12, Insert, End, Esc and Tab. The default lower button opens OGUI. **Guide + B** also opens it.
+- **Additional buttons** includes Desktop and Page on the left controller and M1 and M2 on the right. All four can send F1–F12, Insert, End, Esc, Tab, Enter, left/right/middle mouse clicks, or open the Steam on-screen keyboard in-game. Page opens OGUI by default. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 - **Fan control** offers a fixed speed, a shared curve, or separate curves for each firmware power mode.
 - **Duplicate controller filtering** automatically hides the Legion Go 2’s **Generic X-Box pad** entry in Steam. The selected virtual controller remains available.
@@ -78,7 +78,7 @@ Turning the switch off returns control to the firmware. A temporary task also re
 
 ## Game profiles
 
-Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro or left buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
+Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
 
 When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
 

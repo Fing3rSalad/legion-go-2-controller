@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from button_keys import BUTTON_SOURCES, KEYS
+from button_keys import BUTTON_SOURCES, target_events
 
 
 SERVICE = "org.shadowblip.InputPlumber"
@@ -38,14 +38,14 @@ def build_profile(original, name, mute_gyro=True, buttons=None):
                          for mapping in mappings for field in IMU_FIELDS):
         raise RuntimeError("Le profil InputPlumber contient déjà des règles gyro personnalisées.")
 
-    remaps = {BUTTON_SOURCES[button]: KEYS[key] for button, key in (buttons or {}).items()}
-    # Replace rules for the two exact buttons only. Keep the profile's other mappings.
+    remaps = {BUTTON_SOURCES[button]: target_events(action) for button, action in (buttons or {}).items()}
+    # Replace rules for the selected buttons only. Keep the profile's other mappings.
     mappings = [mapping for mapping in mappings
                 if (mapping["source_event"].get("gamepad") or {}).get("button") not in remaps]
     mappings.extend({"name": f"Gyro Selector: {source}",
                      "source_event": {"gamepad": {"button": source}},
-                     "target_events": [{"keyboard": key}]}
-                    for source, key in remaps.items())
+                     "target_events": events}
+                    for source, events in remaps.items())
     if mute_gyro:
         mappings.extend(
             {"name": f"Gyro Selector: {field} {side}",

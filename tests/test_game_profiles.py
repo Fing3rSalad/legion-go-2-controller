@@ -60,6 +60,42 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
 
+    async def test_keyboard_requests_do_not_block_the_reader_or_queue(self):
+        p = self.plugin
+        started = asyncio.Event()
+
+        async def open_keyboard(action):
+            self.assertEqual(action, "open_steam_keyboard")
+            started.set()
+            await asyncio.Future()
+
+        p._ogui_call = AsyncMock(side_effect=open_keyboard)
+        p.proc = proc = Mock(returncode=None)
+        proc.stdout.readline = AsyncMock(side_effect=[
+            b"OPEN STEAM KEYBOARD\n", b"OPEN STEAM KEYBOARD\n", b"BUTTONS ACTIVE\n", b"",
+        ])
+        proc.wait = AsyncMock()
+        await p._read(proc)
+        self.assertEqual(proc.stdout.readline.await_count, 4)
+        await asyncio.wait_for(started.wait(), timeout=1)
+        p._ogui_call.assert_awaited_once_with("open_steam_keyboard")
+        p._terminate_relay()
+        await asyncio.gather(p.keyboard_request, return_exceptions=True)
+        self.assertTrue(p.keyboard_request.cancelled())
+        proc.stdout.readline = AsyncMock(side_effect=[b"OPEN STEAM KEYBOARD\n", b""])
+        await p._read(proc)
+        self.assertTrue(p.keyboard_request.cancelled())
+
+    async def test_saving_a_button_failure_keeps_previous_global_mapping(self):
+        p = self.plugin
+        p._stop = AsyncMock()
+        p._save = Mock(side_effect=OSError("settings unavailable"))
+        status = await p.set_button("m1", "MouseLeft")
+        self.assertEqual(status["buttons"], {"desktop": "F1"})
+        self.assertEqual(p.global_buttons, {"desktop": "F1"})
+        self.assertEqual(status["buttonMessage"], "buttonsFailed")
+        p._start.assert_awaited_once()
+
     async def test_shortcut_profile_uses_temporary_controller_and_restores_global(self):
         p = self.plugin
         p.profiles["4000000001"] = {

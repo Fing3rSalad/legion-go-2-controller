@@ -140,6 +140,11 @@ function Content() {
     {label:t("end"), data:"End"},
     {label:t("escape"), data:"Escape"},
     {label:t("tab"), data:"Tab"},
+    {label:t("enter"), data:"Enter"},
+    {label:t("mouseLeft"), data:"MouseLeft"},
+    {label:t("mouseRight"), data:"MouseRight"},
+    {label:t("mouseMiddle"), data:"MouseMiddle"},
+    {label:t("steamKeyboard"), data:"SteamKeyboard"},
   ];
   useEffect(() => {
     if (busy) return;
@@ -319,7 +324,7 @@ function Content() {
         </ButtonItem>
       </PanelSectionRow>}
     </PanelSection>
-    <PanelSection title={t("leftButtons")}>
+    <PanelSection title={t("extraButtons")}>
       <PanelSectionRow>
         <DropdownItem label={t("desktop")} rgOptions={buttonActions}
           selectedOption={status?.buttons?.desktop ?? "default"} disabled={inputsLocked || !status}
@@ -330,6 +335,11 @@ function Content() {
           rgOptions={buttonActions} selectedOption={status?.buttons?.page ?? "default"} disabled={inputsLocked || !status}
           onChange={option=>applyButton("page",option.data)}/>
       </PanelSectionRow>
+      {(["m1", "m2"] as const).map(button => <PanelSectionRow key={button}>
+        <DropdownItem label={button.toUpperCase()} rgOptions={buttonActions}
+          selectedOption={status?.buttons?.[button] ?? "default"} disabled={inputsLocked || !status}
+          onChange={option=>applyButton(button,option.data)}/>
+      </PanelSectionRow>)}
       {status?.buttonMessage && <PanelSectionRow><div>{statusText(status.buttonMessage)}</div></PanelSectionRow>}
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
@@ -338,7 +348,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.7</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.8</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

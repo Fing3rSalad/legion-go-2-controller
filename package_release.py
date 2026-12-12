@@ -38,6 +38,7 @@ SOURCES = (
     "relay.py",
     "rollup.config.js",
     "steam_controller_filter.py",
+    "steam_keyboard.py",
     "src/fan.tsx",
     "src/game-profile.tsx",
     "src/gyro-test.tsx",

@@ -72,6 +72,8 @@ class Plugin:
             pass
         self.proc = None
         self.reader = None
+        self.stopping_proc = None
+        self.keyboard_request = None
         self.buttons_active = False
         self.button_message = ""
         self.lock = asyncio.Lock()
@@ -516,7 +518,14 @@ class Plugin:
         proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
                                                    stderr=asyncio.subprocess.STDOUT)
         self.proc = proc
+        self.stopping_proc = None
         self.reader = asyncio.create_task(self._read(proc))
+
+    async def _open_steam_keyboard(self):
+        try:
+            await self._ogui_call("open_steam_keyboard")
+        except Exception as error:
+            decky.logger.warning("Clavier Steam : %s", error)
 
     async def _read(self, proc):
         while True:
@@ -524,12 +533,16 @@ class Plugin:
             if not line:
                 break
             msg = line.decode(errors="replace").strip()
-            decky.logger.info(msg)
+            if msg != "OPEN STEAM KEYBOARD":
+                decky.logger.info(msg)
             if self.proc is not proc:
                 continue
             if msg == "BUTTONS ACTIVE":
                 self.buttons_active = True
                 self.button_message = ""
+            elif msg == "OPEN STEAM KEYBOARD" and not self.closing and self.stopping_proc is not proc:
+                if self.keyboard_request is None or self.keyboard_request.done():
+                    self.keyboard_request = asyncio.create_task(self._open_steam_keyboard())
             elif msg.startswith(("Erreur", "ATTENTION")):
                 self.button_message = "restoreFailed" if msg.startswith("ATTENTION") else "buttonsFailed"
         await proc.wait()
@@ -554,8 +567,8 @@ class Plugin:
 
     async def _stop(self):
         proc = self.proc
+        self._terminate_relay()
         if proc is not None and proc.returncode is None:
-            self._terminate_relay()
             try:
                 await asyncio.wait_for(proc.wait(),timeout=12)
             except asyncio.TimeoutError:
@@ -567,10 +580,17 @@ class Plugin:
             except (asyncio.TimeoutError,asyncio.CancelledError):
                 pass
         self.proc = self.reader = None
+        self.stopping_proc = None
         self.buttons_active = False
+        if self.keyboard_request is not None:
+            await asyncio.gather(self.keyboard_request, return_exceptions=True)
+            self.keyboard_request = None
         await self._return_native()
 
     def _terminate_relay(self):
+        self.stopping_proc = self.proc
+        if self.keyboard_request is not None:
+            self.keyboard_request.cancel()
         if self.proc is not None and self.proc.returncode is None:
             try:
                 self.proc.terminate()
@@ -597,7 +617,7 @@ class Plugin:
     async def set_button(self, button, key):
         if not isinstance(button, str) or not isinstance(key, str):
             return self._result()
-        if button not in button_keys.BUTTON_SOURCES or (key != "default" and key not in button_keys.KEYS):
+        if button not in button_keys.BUTTON_SOURCES or (key != "default" and key not in button_keys.ACTIONS):
             return self._result()
         async with self.lock:
             if self.profile_active or self.game_ambiguous:
@@ -606,12 +626,20 @@ class Plugin:
                 return self._result()
             try:
                 await self._stop()
+                previous = self.global_buttons
+                updated = self.buttons.copy()
                 if key == "default":
-                    self.buttons.pop(button, None)
+                    updated.pop(button, None)
                 else:
-                    self.buttons[button] = key
-                self.global_buttons = self.buttons.copy()
-                self._save()
+                    updated[button] = key
+                self.global_buttons = updated
+                try:
+                    self._save()
+                except OSError:
+                    self.global_buttons = previous
+                    await self._start()
+                    raise
+                self.buttons = updated.copy()
                 self.button_message = ""
                 await self._start()
             except Exception as e:
@@ -658,13 +686,14 @@ class Plugin:
         power_button_watch = getattr(self, "power_button_watch", None)
         if power_button_watch is not None:
             power_button_watch.cancel()
+        # Stop accepting presses from the old worker even if Decky stalls during unload.
+        self._terminate_relay()
         results = await asyncio.gather(*handoffs.values(), return_exceptions=True)
         for label, result in zip(handoffs, results):
             if isinstance(result, Exception):
                 decky.logger.warning("%s : %s", label, result)
         if power_button_watch is not None:
             await asyncio.gather(power_button_watch, return_exceptions=True)
-        self._terminate_relay()
         fan_watch = getattr(self, "fan_watch", None)
         if fan_watch is not None:
             fan_watch.cancel()

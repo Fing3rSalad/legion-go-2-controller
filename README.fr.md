@@ -13,7 +13,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | :--- | :--- |
 | **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
 | **[Réglages et test du gyroscope](#installation)** | Choisir Défaut, Droite, Gauche ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
-| **[Boutons supplémentaires](#boutons-du-contrôleur-gauche)** | Affecter les deux boutons supplémentaires du contrôleur gauche à F1–F12, Inser, Fin, Échap ou Tab. |
+| **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
 | **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
 | **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
@@ -57,13 +57,13 @@ Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. T
 
 ## Profils par jeu
 
-Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro et de boutons gauches sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
+Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
 
 Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
 
-## Boutons du contrôleur gauche
+## Boutons supplémentaires
 
-Les menus Desktop (haut) et Page (bas) proposent F1 à F12, Inser, Fin, Échap, Tab et Par défaut. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir les actions d’origine, sélectionner Par défaut pour chaque bouton.
+Les menus Desktop et Page sur la manette gauche et M1 et M2 sur la droite proposent les mêmes actions. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou l’ouverture du clavier Steam en jeu. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir l’action d’origine d’un bouton, sélectionne **Par défaut**.
 Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
 
 ## RGB des joysticks

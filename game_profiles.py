@@ -23,6 +23,9 @@ def profile(value, button_keys):
         return None
     if not isinstance(buttons, dict) or type(enabled) is not bool:
         return None
+    # Reset the retired beta screenshot action without discarding the game profile.
+    buttons = {button: action for button, action in buttons.items()
+               if button not in button_keys.BUTTON_SOURCES or action != "SteamScreenshot"}
     mappings = button_keys.configured_keys(buttons)
     if mappings != buttons:
         return None

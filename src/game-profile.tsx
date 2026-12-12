@@ -1,7 +1,7 @@
 import { callable } from "@decky/api";
 
 export type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
-export type Button = "desktop" | "page";
+export type Button = "desktop" | "page" | "m1" | "m2";
 
 const setActiveGame = callable<[number | null, string, boolean], unknown>("set_active_game");
 
