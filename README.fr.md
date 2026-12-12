@@ -19,6 +19,15 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
 | **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro et les boutons par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 
+### Visée au gyro dans Steam Input
+
+Dans la configuration de la manette du jeu, règle l’axe horizontal du gyro selon ta prise en main.
+
+- **Lacet + Roulis** quand les manettes bougent ensemble, fixées à la console ou réunies par un adaptateur en plastique.
+- **Roulis seul** en mode séparé (*split*), avec une manette dans chaque main comme des Joy-Con.
+
+Ces réglages ont été testés dans **Roboquest** sur Legion Go 2. Decky sélectionne les capteurs actifs et Steam Input règle l’effet de leurs mouvements sur la visée.
+
 L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
 
 ## Prérequis

@@ -21,6 +21,15 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
 | **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source and button mappings per game. Global settings return when the game closes. |
 
+### Steam Input gyro aiming
+
+In the game’s Steam Input controller layout, set the horizontal gyro axis according to how you hold the controllers:
+
+- **Yaw + Roll** when the controllers move together, either attached to the console or joined by a plastic grip.
+- **Roll only** in split mode, with one controller in each hand like Joy-Cons.
+
+These settings were tested in **Roboquest** on the Legion Go 2. Decky selects the active gyro sensors and Steam Input controls how their motion affects aiming.
+
 ## Requirements
 
 - **Lenovo Legion Go 2** running **Bazzite**.
