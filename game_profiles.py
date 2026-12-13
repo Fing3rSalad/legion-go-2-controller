@@ -2,6 +2,17 @@
 
 MODES = {"native", "left", "right", "both"}
 CONTROLLERS = {"", "xbox-elite", "ds5-edge", "deck-uhid"}
+VIBRATION_FIELDS = {"vibrationIntensity": "intensity", "vibrationTouchpad": "touchpad"}
+
+
+def vibration_settings(value):
+    if not isinstance(value, dict) or set(value) - set(VIBRATION_FIELDS.values()):
+        return None
+    if "intensity" in value and value["intensity"] not in ("off", "low", "medium", "high"):
+        return None
+    if "touchpad" in value and type(value["touchpad"]) is not bool:
+        return None
+    return value.copy()
 
 
 def app_id(value):
@@ -30,6 +41,11 @@ def profile(value, button_keys):
     if mappings != buttons:
         return None
     settings = {"mode": mode, "controller": controller, "buttons": mappings}
+    vibration = vibration_settings(value.get("vibration", {}))
+    if vibration is None:
+        return None
+    if vibration:
+        settings["vibration"] = vibration
     if not enabled:
         settings["enabled"] = False
     return settings

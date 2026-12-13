@@ -14,10 +14,12 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
 | **[Réglages et test du gyroscope](#installation)** | Choisir Défaut, Droite, Gauche ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
+| **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
+| **[Mode souris (FPS)](#mode-souris-fps)** | Régler la sensibilité de la manette droite à 500, 800, 1 200 ou 1 800 DPI. |
 | **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
 | **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
-| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro et les boutons par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
+| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, les boutons et les vibrations par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 
 ### Visée au gyro dans Steam Input
 
@@ -61,10 +63,22 @@ Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser
 
 Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
 
+La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux modifiés dans Decky sont réappliqués au démarrage.
+
+À la fermeture du jeu, les manettes peuvent vibrer brièvement lorsque le plugin rétablit les réglages globaux de vibration s’ils diffèrent de ceux du profil du jeu.
+
 ## Boutons supplémentaires
 
 Les menus Desktop et Page sur la manette gauche et M1 et M2 sur la droite proposent les mêmes actions. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou l’ouverture du clavier Steam en jeu. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir l’action d’origine d’un bouton, sélectionne **Par défaut**.
 Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
+
+## Vibrations
+
+Choisis l’intensité des vibrations des manettes dans la section **Vibrations**. **Tester les vibrations** envoie un effet bref si les vibrations sont activées. L’interrupteur **Retour haptique du pavé tactile** agit séparément sur le pavé.
+
+## Mode souris (FPS)
+
+Le menu **Sensibilité** propose les paliers DPI fournis par le pilote Lenovo. Le réglage est commun à tous les jeux et s’applique quand le commutateur FPS de la manette droite est activé.
 
 ## RGB des joysticks
 

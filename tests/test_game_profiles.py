@@ -96,6 +96,53 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["buttonMessage"], "buttonsFailed")
         p._start.assert_awaited_once()
 
+    async def test_vibration_settings_follow_the_active_game_without_restarting_buttons(self):
+        p = self.plugin
+        p.vibration.apply_profile = Mock(return_value=True)
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        p._start.reset_mock()
+        await p.update_game_profile("123", "vibrationIntensity", "low")
+        status = await p.update_game_profile("123", "vibrationTouchpad", False)
+        self.assertEqual(status["gameProfile"]["vibration"], {"intensity": "low", "touchpad": False})
+        status = await p.update_game_profile("123", "vibrationIntensity", "global")
+        self.assertEqual(status["gameProfile"]["vibration"], {"touchpad": False})
+        p._start.assert_not_awaited()
+        await p.set_active_game(None, "")
+        self.assertEqual([call.args[0] for call in p.vibration.apply_profile.call_args_list], [
+            {"intensity": "low"}, {"intensity": "low", "touchpad": False}, {"touchpad": False}, {},
+        ])
+
+    async def test_global_vibration_is_saved_separately_and_applied_immediately(self):
+        p = self.plugin
+        p.vibration.apply_profile = Mock(return_value=True)
+        p.vibration.status = Mock(return_value={"intensity": "medium", "touchpad": True, "canTest": True})
+        self.assertTrue((await p.set_vibration_setting("touchpad", "true"))["failed"])
+        status = await p.set_vibration_setting("touchpad", True)
+        self.assertFalse(status["failed"])
+        self.assertEqual(json.loads(p.pref.read_text())["vibration"], {"touchpad": True})
+        p.vibration.apply_profile.assert_called_once_with({}, global_settings={"touchpad": True})
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        await p.update_game_profile("123", "vibrationTouchpad", False)
+        self.assertEqual(json.loads(p.pref.read_text())["vibration"], {"touchpad": True})
+
+    async def test_vibration_profile_is_reapplied_to_a_reconnected_device(self):
+        p = self.plugin
+        p.profiles["123"] = {"mode": "native", "controller": "", "buttons": {},
+                             "vibration": {"intensity": "low"}}
+        p.vibration.device = Mock(return_value=Path("first-device"))
+        p.vibration.apply_profile = Mock(return_value=True)
+        await p.set_active_game("123", "Roboquest")
+        p.vibration.apply_profile.reset_mock()
+        await p._sync_vibration()
+        p.vibration.apply_profile.assert_not_called()
+        previous_revision = p.vibration_revision
+        p.vibration.device.return_value = Path("replacement-device")
+        await p._sync_vibration()
+        p.vibration.apply_profile.assert_called_once_with({"intensity": "low"}, global_settings={})
+        self.assertGreater(p.vibration_revision, previous_revision)
+
     async def test_shortcut_profile_uses_temporary_controller_and_restores_global(self):
         p = self.plugin
         p.profiles["4000000001"] = {

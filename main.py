@@ -25,6 +25,7 @@ ogui_bridge = _load_sibling("ogui_bridge")
 joystick_rgb = _load_sibling("joystick_rgb")
 fan_logic = _load_sibling("fan_logic")
 fan_control = _load_sibling("fan_control")
+vibration = _load_sibling("vibration")
 game_profiles = _load_sibling("game_profiles")
 native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
@@ -48,6 +49,15 @@ class Plugin:
         self.buttons = {}
         self.profiles = {}
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
+        self.vibration = vibration.Vibration(decky.logger, journal=self.dir / "vibration-profile.json")
+        self.fps_dpi = vibration.FpsDpi(decky.logger, self.vibration.lock)
+        self.applied_vibration = None
+        self.vibration_device = None
+        self.vibration_revision = 0
+        self.vibration_suspend_offset = joystick_rgb.suspend_offset()
+        self.vibration_in_flight = False
+        self.vibration_profile_failed = False
+        self.global_vibration = {}
         self.steam_filter = (steam_controller_filter.SteamFilter(Path(decky.DECKY_USER_HOME))
                              if self.rgb.steam_supported else None)
         if self.steam_filter is not None:
@@ -68,6 +78,7 @@ class Plugin:
                 self.mode = s["mode"]
             self.buttons = button_keys.configured_keys(s.get("buttons"))
             self.profiles = game_profiles.load(s.get("profiles"), button_keys)
+            self.global_vibration = game_profiles.vibration_settings(s.get("vibration")) or {}
         except (OSError,ValueError,TypeError):
             pass
         self.proc = None
@@ -113,6 +124,7 @@ class Plugin:
             except Exception as error:
                 decky.logger.warning("Nettoyage du précédent routage gyro : %s", error)
         await self._refresh_gyro()
+        await self._sync_vibration({})
         self.watch = asyncio.create_task(self._supervise())
         self.rgb_watch = asyncio.create_task(self.rgb.watch())
         self.fan_watch = asyncio.create_task(self._watch_fan())
@@ -133,6 +145,35 @@ class Plugin:
             except asyncio.TimeoutError:
                 pass
 
+    async def get_vibration_status(self):
+        status = await asyncio.to_thread(self.vibration.status)
+        return {**status, "failed": self.vibration_profile_failed}
+
+    async def set_vibration_setting(self, setting, value):
+        async with self.lock:
+            if (self.closing or self.profile_active or self.game_ambiguous or not isinstance(setting, str)
+                    or game_profiles.vibration_settings({setting: value}) is None):
+                return {**await self.get_vibration_status(), "failed": True}
+            previous = self.global_vibration
+            self.global_vibration = {**previous, setting: value}
+            try:
+                self._save()
+            except OSError as error:
+                self.global_vibration = previous
+                decky.logger.warning("Enregistrement des vibrations globales : %s", error)
+                return {**await self.get_vibration_status(), "failed": True}
+            await self._sync_vibration({}, force=True)
+            return await self.get_vibration_status()
+
+    async def test_vibration(self):
+        return await asyncio.to_thread(self.vibration.test)
+
+    async def get_fps_dpi(self):
+        return await asyncio.to_thread(self.fps_dpi.update)
+
+    async def set_fps_dpi(self, dpi):
+        return await asyncio.to_thread(self.fps_dpi.update, dpi)
+
     async def get_fan_status(self):
         return await asyncio.to_thread(self.fan.status)
 
@@ -149,7 +190,7 @@ class Plugin:
     def _save(self):
         tmp = self.pref.with_suffix(".tmp")
         with open(tmp,"w") as f:
-            json.dump({"mode": self.global_mode, "buttons": self.global_buttons,
+            json.dump({"mode": self.global_mode, "buttons": self.global_buttons, "vibration": self.global_vibration,
                        "profiles": self.profiles}, f)
         os.replace(tmp,self.pref)
 
@@ -162,6 +203,7 @@ class Plugin:
                 "gameAmbiguous": self.game_ambiguous,
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
                 "profileMessage": self.profile_message,
+                "vibrationRevision": self.vibration_revision,
                 "steamFilterState": self.steam_filter.status() if self.steam_filter else None}
 
     async def set_active_game(self, app_id, name, ambiguous=False):
@@ -193,6 +235,13 @@ class Plugin:
             candidate = {**settings}
             if field in ("controller", "mode"):
                 candidate[field] = value
+            elif field in game_profiles.VIBRATION_FIELDS:
+                attribute = game_profiles.VIBRATION_FIELDS[field]
+                candidate["vibration"] = settings.get("vibration", {}).copy()
+                if value == "global":
+                    candidate["vibration"].pop(attribute, None)
+                else:
+                    candidate["vibration"][attribute] = value
             elif field in button_keys.BUTTON_SOURCES:
                 candidate["buttons"] = settings["buttons"].copy()
                 if value == "default":
@@ -248,6 +297,7 @@ class Plugin:
         """Switch effective inputs without writing the global settings."""
         selected = self.profiles.get(self.game_id)
         active = selected is not None and selected.get("enabled", True)
+        await self._sync_vibration(selected.get("vibration", {}) if active else {})
         mode = selected["mode"] if active else self.global_mode
         buttons = selected["buttons"] if active else self.global_buttons
         controller = selected["controller"] if active else ""
@@ -314,6 +364,36 @@ class Plugin:
         except Exception as error:
             decky.logger.warning("Application du profil de jeu : %s", error)
             self.profile_message = "profileApplyFailed"
+
+    async def _sync_vibration(self, desired=None, *, force=False):
+        if self.closing or not self.has_root:
+            return
+        if desired is None:
+            profile = self.profiles.get(self.game_id, {})
+            desired = profile.get("vibration", {}) if profile.get("enabled", True) else {}
+        device = self.vibration.device()
+        replaced = device != self.vibration_device
+        self.vibration_device = device
+        offset = joystick_rgb.suspend_offset()
+        resumed = (offset is not None and self.vibration_suspend_offset is not None
+                   and offset - self.vibration_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
+        if offset is not None:
+            self.vibration_suspend_offset = offset
+        if not force and not replaced and not resumed and self.applied_vibration == desired:
+            return
+        if replaced or resumed:
+            self.vibration_revision += 1
+        failed = self.vibration_profile_failed
+        self.vibration_in_flight = bool(desired)
+        try:
+            confirmed = await asyncio.to_thread(self.vibration.apply_profile, desired,
+                                                global_settings=self.global_vibration)
+            self.applied_vibration = desired.copy() if confirmed else None
+            self.vibration_profile_failed = not confirmed and device is not None
+            if failed != self.vibration_profile_failed:
+                self.vibration_revision += 1
+        finally:
+            self.vibration_in_flight = False
 
     async def get_status(self, refresh_ogui=False):
         offset = joystick_rgb.suspend_offset()
@@ -658,6 +738,7 @@ class Plugin:
                 if self.closing:
                     continue
                 if not await self._refresh_target():
+                    await self._sync_vibration()
                     continue
                 await self._sync_game_profile()
                 await self._refresh_gyro()
@@ -671,6 +752,8 @@ class Plugin:
 
     async def _unload(self):
         self.closing = True
+        if hasattr(self, "vibration"):
+            self.vibration.retiring = True
         # Submit the handoffs before yielding. Decky can stall this event loop on socket EOF.
         user = getattr(decky, "DECKY_USER", "")
         home = decky.DECKY_USER_HOME
@@ -683,6 +766,8 @@ class Plugin:
         if getattr(self, "has_root", False):
             handoffs["Restauration différée des capteurs"] = submit(
                 None, handle_gyro.HandleGyro(None, recovery=self.dir / handle_gyro.RECOVERY_NAME).schedule_restore)
+            if self.vibration_in_flight or self.vibration.journal.is_file():
+                handoffs["Restauration des vibrations globales"] = submit(None, self.vibration.schedule_restore)
         power_button_watch = getattr(self, "power_button_watch", None)
         if power_button_watch is not None:
             power_button_watch.cancel()

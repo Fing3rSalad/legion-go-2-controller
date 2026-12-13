@@ -7,18 +7,24 @@ import type { MessageKey } from "./i18n";
 import { RgbSection, watchSteamRgb } from "./rgb";
 import { GyroTest, type Mode } from "./gyro-test";
 import { FanSection } from "./fan";
+import { VibrationSection, type VibrationField, type VibrationOverrides } from "./vibration";
+import { FpsMouseSection } from "./fps-mouse";
 import { watchActiveGame, type Button, type Controller } from "./game-profile";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
-type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string};
-type PluginStatus = Status & ProfileStatus & {steamFilterState: "ready" | "pending" | "unverified" | null};
+type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string;
+  gameProfile?: {vibration?: VibrationOverrides} | null};
+type PluginStatus = Status & ProfileStatus & {
+  steamFilterState: "ready" | "pending" | "unverified" | null;
+  vibrationRevision: number;
+};
 const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
 const installOgui = callable<[],PluginStatus>("install_ogui_extension");
 const restartSteam = callable<[],PluginStatus>("restart_steam");
 const setController = callable<[Controller],PluginStatus>("set_controller");
 const setMode = callable<[Mode],PluginStatus>("set_mode");
 const setButton = callable<[Button,string],PluginStatus>("set_button");
-const updateGameProfile = callable<[string, Button | "controller" | "mode", string],PluginStatus>("update_game_profile");
+const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const controllers: {label: string; short: string; data: Controller; icon: string}[] = [
   {label:"Xbox One Elite", short:"Xbox", data:"xbox-elite", icon:"xboxelite.png"},
@@ -190,7 +196,7 @@ function Content() {
   const gameAmbiguous = status?.gameAmbiguous ?? false;
   const inputsLocked = busy || gameAmbiguous;
   const profileEnabled = status?.profileEnabled ?? false;
-  const profileGame = profileEnabled ? gameId : null;
+  const profileGame = profileEnabled ? gameId ?? null : null;
   const controllerMode = controllers.find(option => option.data ===
     (profileEnabled ? status?.target : status?.ogui.preferred || status?.target))?.data;
   const currentController = controllers.find(option => option.data === (controllerPreview ?? controllerMode));
@@ -344,11 +350,16 @@ function Content() {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>
+    <VibrationSection t={t} gameId={profileGame} overrides={profileGame ? status?.gameProfile?.vibration : undefined}
+      hardwareRevision={status?.vibrationRevision}
+      disabled={inputsLocked || !status} onProfileChange={(game, field, value) => void invoke(
+        () => updateGameProfile(game, field, value))}/>
+    <FpsMouseSection t={t}/>
     <RgbSection t={t}/>
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.8</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.9</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

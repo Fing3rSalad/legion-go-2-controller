@@ -18,6 +18,7 @@ SOURCES = (
     "LICENSE.MIT",
     "LICENSE.HUESYNC",
     "LICENSE.LEGIONGO2COMPANION",
+    "LICENSE.VIBRATION-MIT",
     "button_keys.py",
     "fan_control.py",
     "fan_logic.py",
@@ -40,14 +41,17 @@ SOURCES = (
     "steam_controller_filter.py",
     "steam_keyboard.py",
     "src/fan.tsx",
+    "src/fps-mouse.tsx",
     "src/game-profile.tsx",
     "src/gyro-test.tsx",
     "src/i18n.ts",
     "src/index.tsx",
     "src/rgb.tsx",
     "src/steam-rgb.ts",
+    "src/vibration.tsx",
     "targets.py",
     "tsconfig.json",
+    "vibration.py",
 )
 
 

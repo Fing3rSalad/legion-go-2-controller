@@ -1,0 +1,117 @@
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+from vibration import FpsDpi, Vibration
+
+
+class VibrationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.device = self.root / "controller-61EB"
+        (self.device / "touchpad").mkdir(parents=True)
+        self.intensity = self.device / "rumble_intensity"
+        self.haptics = self.device / "touchpad/vibration_enabled"
+        self.intensity.write_text("medium\n")
+        self.haptics.write_text("true\n")
+        # Windows cannot create names containing the colons used by Linux HID sysfs.
+        self.enterContext(patch("vibration.PRODUCT", re.compile(r"controller-(61E[B-E])")))
+        driver = Mock()
+        driver.glob.side_effect = lambda _: self.root.iterdir()
+        self.journal = self.root / "vibration-profile.json"
+        self.vibration = Vibration(Mock(), driver=driver, inputs=self.root / "input", journal=self.journal)
+
+    def test_touchpad_haptics_and_controller_intensity_are_independent(self):
+        self.assertTrue(self.vibration.apply_profile({}, global_settings={"touchpad": False}))
+        status = self.vibration.status()
+        self.assertEqual((status["intensity"], status["touchpad"]), ("medium", False))
+        self.assertTrue(self.vibration.apply_profile({}, global_settings={"intensity": "high"}))
+        status = self.vibration.status()
+        self.assertEqual((status["intensity"], status["touchpad"]), ("high", False))
+
+    def test_fps_dpi_uses_the_driver_options_and_leaves_vibration_settings_alone(self):
+        dpi = FpsDpi(Mock(), self.vibration.lock, driver=self.vibration.driver)
+        path = self.device / "fps_mode_dpi"
+        self.assertEqual(dpi.update(), {"dpi": None, "options": [], "failed": False})
+        path.write_text("800\n")
+        (self.device / "fps_mode_dpi_index").write_text("500 800 1200 1800\n")
+        self.assertEqual(dpi.update(), {"dpi": 800, "options": [500, 800, 1200, 1800], "failed": False})
+        self.assertTrue(dpi.update(1000)["failed"])
+        self.assertEqual(path.read_text().strip(), "800")
+        self.assertEqual(dpi.update(1800), {"dpi": 1800, "options": [500, 800, 1200, 1800], "failed": False})
+        self.assertEqual(path.read_text().strip(), "1800")
+        self.assertEqual(self.intensity.read_text().strip(), "medium")
+        self.assertEqual(self.haptics.read_text().strip(), "true")
+
+    def test_force_feedback_test_is_only_available_when_vibration_is_enabled(self):
+        node = Path("/dev/input/event3")
+        with patch.object(self.vibration, "endpoint", return_value=node), patch("vibration._play_rumble") as play:
+            self.assertTrue(self.vibration.status()["canTest"])
+            self.assertFalse(self.vibration.test()["failed"])
+            play.assert_called_once_with(node, 0x61EB)
+            play.reset_mock()
+            self.assertTrue(self.vibration.apply_profile({}, global_settings={"intensity": "off"}))
+            self.assertFalse(self.vibration.status()["canTest"])
+            self.assertTrue(self.vibration.test()["failed"])
+            play.assert_not_called()
+
+    def test_zero_dpi_is_unavailable_until_the_driver_returns_a_valid_value(self):
+        dpi = FpsDpi(Mock(), self.vibration.lock, driver=self.vibration.driver)
+        path = self.device / "fps_mode_dpi"
+        path.write_text("0")
+        (self.device / "fps_mode_dpi_index").write_text("500 800 1200 1800")
+        self.assertIsNone(dpi.update()["dpi"])
+        self.assertTrue(dpi.update(1800)["failed"])
+        self.assertEqual(path.read_text(), "0")
+        path.write_text("1800")
+        self.assertEqual(dpi.update()["dpi"], 1800)
+
+    def test_rejects_ambiguous_devices(self):
+        second = self.root / "controller-61ED"
+        second.mkdir()
+        (second / "rumble_intensity").write_text("medium\n")
+        self.assertFalse(self.vibration.apply_profile({}, global_settings={"intensity": "off"}))
+        self.assertEqual(self.intensity.read_text().strip(), "medium")
+
+    def test_game_profiles_inherit_and_restore_each_setting_independently(self):
+        self.assertTrue(self.vibration.apply_profile({"intensity": "high", "touchpad": False}))
+        self.assertEqual((self.intensity.read_text().strip(), self.haptics.read_text().strip()), ("high", "false"))
+        self.assertTrue(self.vibration.apply_profile({"intensity": "low"}))
+        self.assertEqual((self.intensity.read_text().strip(), self.haptics.read_text().strip()), ("low", "true"))
+        restored = Vibration(Mock(), driver=self.vibration.driver, inputs=self.root / "input", journal=self.journal)
+        self.assertTrue(restored.apply_profile({}))
+        self.assertEqual(self.intensity.read_text().strip(), "medium")
+        self.assertFalse(self.journal.exists())
+
+    def test_stale_cleanup_leaves_new_session_profile_active(self):
+        self.assertTrue(self.vibration.apply_profile({"intensity": "high"}))
+        new_session = Vibration(Mock(), driver=self.vibration.driver, inputs=self.root / "input", journal=self.journal)
+        self.assertTrue(new_session.apply_profile({"intensity": "low"}))
+        self.assertTrue(self.vibration.apply_profile({}, expected_owner=self.vibration.owner))
+        self.assertEqual(self.intensity.read_text().strip(), "low")
+        self.assertTrue(new_session.apply_profile({}, expected_owner=new_session.owner))
+        self.assertEqual(self.intensity.read_text().strip(), "medium")
+
+    def test_unload_restores_after_more_than_ten_attempts_without_the_device(self):
+        self.assertTrue(self.vibration.apply_profile({"intensity": "high"}))
+        self.vibration.retiring = True
+        self.assertFalse(self.vibration.apply_profile({"intensity": "off"}))
+        with patch.object(self.vibration, "device", side_effect=[None] * 11 + [self.device]), \
+                patch("vibration.time.sleep") as wait:
+            self.vibration.restore_when_available(self.vibration.owner)
+        self.assertEqual(wait.call_count, 11)
+        self.assertEqual(self.intensity.read_text().strip(), "medium")
+        self.assertFalse(self.journal.exists())
+
+    def test_reapplies_saved_global_values_after_a_driver_reset(self):
+        global_settings = {"touchpad": True, "intensity": "high"}
+        self.haptics.write_text("false\n")
+        self.assertTrue(self.vibration.apply_profile({}, global_settings=global_settings))
+        self.assertEqual((self.intensity.read_text().strip(), self.haptics.read_text().strip()), ("high", "true"))
+        self.assertFalse(self.journal.exists())
+        self.assertTrue(self.vibration.apply_profile({"touchpad": False}, global_settings=global_settings))
+        self.assertEqual(self.haptics.read_text().strip(), "false")
+        self.assertTrue(self.vibration.apply_profile({}, expected_owner=self.vibration.owner))
+        self.assertEqual(self.haptics.read_text().strip(), "true")

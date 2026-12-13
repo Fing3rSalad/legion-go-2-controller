@@ -16,10 +16,12 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
 | **[Gyro settings and tester](#controls)** | Choose Default, Right, Left or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
 | **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
+| **[Vibration](#controls)** | Set controller vibration intensity, test it, and switch touchpad haptics independently. |
+| **[FPS mouse mode](#controls)** | Set the right controller’s sensitivity to 500, 800, 1,200 or 1,800 DPI. |
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
 | **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
-| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source and button mappings per game. Global settings return when the game closes. |
+| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, button mappings and vibration settings per game. Global settings return when the game closes. |
 
 ### Steam Input gyro aiming
 
@@ -57,6 +59,8 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 - **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
 - **Additional buttons** includes Desktop and Page on the left controller and M1 and M2 on the right. All four can send F1–F12, Insert, End, Esc, Tab, Enter, left/right/middle mouse clicks, or open the Steam on-screen keyboard in-game. Page opens OGUI by default. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
+- **Vibration** exposes the Lenovo driver’s controller intensity and a separate switch for touchpad haptics. **Test vibration** sends a short effect to the physical controller if controller vibration is enabled.
+- **FPS mouse mode** sets the right controller’s sensitivity using the DPI steps reported by the Lenovo driver. The setting is shared across games and applies when the physical FPS switch is on.
 - **Fan control** offers a fixed speed, a shared curve, or separate curves for each firmware power mode.
 - **Duplicate controller filtering** automatically hides the Legion Go 2’s **Generic X-Box pad** entry in Steam. The selected virtual controller remains available.
 
@@ -82,6 +86,10 @@ Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game 
 
 When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
 
+The **Vibration** section uses the same controls for global settings and game profiles. If a game profile is active, changes are saved immediately for that game. A game profile follows the global settings for controls you haven’t changed there. Any global vibration settings you set in Decky are reapplied at startup.
+
+When you close a game, the controllers may briefly vibrate as the plugin restores global vibration settings that differ from the game profile.
+
 ## Compatibility and feedback
 
 Tested on a Lenovo Legion Go 2 running Bazzite, InputPlumber 0.84, Decky 3.3.1 and OpenGamepadUI 0.46.1. The plugin uses Decky’s root flag to configure the physical motion sensors through the Lenovo HID driver and apply button mappings through InputPlumber.
@@ -97,6 +105,8 @@ The fan controller uses GPLv3 code from [LeGo2 Fan Control](https://github.com/R
 Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).
 
 The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](LICENSE.MIT) and the existing third-party license notices are included. The installable archive contains the corresponding sources and build scripts.
+
+The force-feedback test was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion/blob/402bc13ca2427c87b9ec77547c43fab13a363580/vibration_backend.py) by Rayek. The inherited vibration code credits piyush-tyagi-13 and M4ttiA. The notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.VIBRATION-MIT](LICENSE.VIBRATION-MIT).
 
 ## Build
 
