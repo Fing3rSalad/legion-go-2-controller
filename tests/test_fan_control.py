@@ -43,6 +43,33 @@ class FanControlTests(unittest.TestCase):
     def override_rpm(self):
         return self.registers.get(0xC6C8, 0) | (self.registers.get(0xC6C9, 0) << 8)
 
+    def test_module_disable_releases_firmware_and_keeps_saved_settings(self):
+        self.fan.update({"enabled": True, "mode": "fixed", "fixedRpm": 2500})
+        self.assertEqual(self.override_rpm(), 2500)
+        self.fan.set_module_enabled(False)
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertTrue(self.fan.settings["enabled"])
+        self.assertIsNone(self.fan.tick())
+        self.fan.set_module_enabled(True)
+        self.assertEqual(self.override_rpm(), 2500)
+
+    def test_module_handoff_stays_pending_until_firmware_readback_succeeds(self):
+        self.fan.update({"enabled": True, "mode": "fixed", "fixedRpm": 2500})
+        with patch.object(self.fan, "_ec", side_effect=self.ignore_fan_override_write):
+            self.fan.set_module_enabled(False)
+            self.assertTrue(self.fan.handoff_pending)
+            self.assertIsNotNone(self.fan.tick())
+            self.assertEqual(self.override_rpm(), 2500)
+        self.assertIsNone(self.fan.tick())
+        self.assertFalse(self.fan.handoff_pending)
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertTrue(self.fan.settings["enabled"])
+
+    def ignore_fan_override_write(self, fd, register, value=None):
+        if register in (0xC6C8, 0xC6C9) and value is not None:
+            return None
+        return self.ec(fd, register, value)
+
     def test_original_legion_go_disables_fan_module(self):
         dmi = self.fan.path.parent
         (dmi / "product_version").write_text("Legion Go 8APU1")

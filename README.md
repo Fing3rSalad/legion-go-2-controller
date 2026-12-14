@@ -55,6 +55,8 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 
 ## Controls
 
+Open **Modules** at the bottom of the panel to hide and disable individual features. Your settings are retained for re-enabling a module. Disabling **Per-game profiles** immediately restores the enabled modules’ global settings. Disabling **Fan control** returns control to the firmware. After toggling **Double input fix**, use **Restart Steam** when prompted to apply the change.
+
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Left, Right and Both. **Both** restores the original Lenovo driver settings. InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
 - **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.

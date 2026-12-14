@@ -217,6 +217,58 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(status["gyroDsu"]["enabled"])
         p.dsu.sync.assert_called_with(True, force=False)
 
+    async def test_modules_restore_global_settings_and_keep_game_profile(self):
+        p = self.plugin
+        p.dsu_supported = True
+        p.dsu.marker.touch()
+        p.dsu.sync = Mock()
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        await p.update_game_profile("123", "controller", "ds5-edge")
+        await p.update_game_profile("123", "mode", "right")
+        await p.set_gyro_dsu("123", True)
+        status = await p.set_module("profiles", False)
+        self.assertIsNone(status["gameId"])
+        self.assertFalse(status["profileEnabled"])
+        self.assertEqual(status["target"], "deck-uhid")
+        self.assertFalse(status["gyroDsu"]["enabled"])
+        self.assertEqual(p.profiles["123"]["mode"], "right")
+        self.assertTrue(p.profiles["123"]["dsu"])
+        await p.set_active_game("123", "Roboquest")
+        self.assertIsNone(p.game_id)
+        self.assertTrue((await p.set_gyro_dsu(None, True))["gyroDsu"]["enabled"])
+        await p.set_gyro_dsu(None, False)
+        await p.set_module("profiles", True)
+        status = await p.set_active_game("123", "Roboquest")
+        self.assertEqual((status["target"], status["mode"]), ("ds5-edge", "right"))
+        await p.set_module("gyro", False)
+        self.assertEqual(p.mode, "native")
+        self.assertTrue(p.dsu_enabled)
+        await p.set_module("dsu", False)
+        self.assertFalse(p.dsu_enabled)
+        self.assertTrue(p.profiles["123"]["dsu"])
+        self.assertFalse(json.loads(p.pref.read_text())["modules"]["gyro"])
+        await p.set_module("gyro", True)
+        self.assertEqual(p.mode, "right")
+
+    async def test_disabling_controller_and_buttons_preserves_saved_profile(self):
+        p = self.plugin
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        await p.update_game_profile("123", "controller", "ds5-edge")
+        await p.update_game_profile("123", "page", "Insert")
+        self.assertEqual((p.target, p.buttons["page"]), ("ds5-edge", "Insert"))
+        await p.set_module("controller", False)
+        self.assertEqual(p.target, "deck-uhid")
+        p._stop = AsyncMock(side_effect=lambda: setattr(p, "proc", None))
+        p.proc = Mock()
+        await p.set_module("buttons", False)
+        p._stop.assert_awaited_once()
+        self.assertEqual(p.buttons, {})
+        self.assertEqual(p.profiles["123"]["buttons"]["page"], "Insert")
+        await p.set_module("buttons", True)
+        self.assertEqual(p.buttons["page"], "Insert")
+
     def test_legacy_both_is_loaded_as_native(self):
         self.assertEqual(self.backend.game_profiles.gyro_mode("both"), "native")
         profiles = self.backend.game_profiles.load(
@@ -303,6 +355,37 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(p.ogui_message, "restartRequested")
         p._cache_ogui({"state": "ready", "preferred": "deck-uhid"})
         self.assertEqual(p.ogui_message, "")
+
+    async def test_filter_restart_waits_for_a_successful_cleanup_schedule(self):
+        p = self.plugin
+        p._filter_status = Mock(return_value="pending")
+        p._ogui_call = AsyncMock(return_value={"requested": True})
+        with patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
+                patch.object(self.backend.ogui_bridge, "schedule_steam_filter",
+                             side_effect=[OSError("could not launch worker"), None]) as schedule:
+            status = await p.restart_steam()
+            self.assertTrue(status["steamFilterScheduleFailed"])
+            p._ogui_call.assert_not_awaited()
+            status = await p.restart_steam()
+        self.assertFalse(status["steamFilterScheduleFailed"])
+        self.assertEqual(schedule.call_count, 2)
+        p._ogui_call.assert_awaited_once_with("restart_steam", "controller_filter")
+
+    async def test_rgb_toggle_preserves_the_original_device_state(self):
+        p = self.plugin
+        original = p.rgb
+        original.baseline = self.backend.joystick_rgb.Reading(
+            {"enabled": "true", "brightness": "60"}, 100, (255, 255, 255), "1")
+        original.last_applied = self.backend.joystick_rgb.Reading(
+            {"enabled": "true", "brightness": "30"}, 100, (255, 255, 255), "1")
+        await p.set_module("rgb", False)
+        with patch.object(original, "_snapshot", return_value=original.last_applied), \
+                patch.object(original, "_apply") as apply:
+            await p.set_module("rgb", True)
+            self.assertIs(p.rgb, original)
+            p.rgb.restore()
+            apply.assert_called_once_with({"enabled": "true", "brightness": "30"},
+                                          {"enabled": "true", "brightness": "60"})
 
     async def test_dsu_install_opt_in_is_saved_in_active_profile_and_stops_on_exit(self):
         p = self.plugin

@@ -34,6 +34,7 @@ steam_controller_filter = _load_sibling("steam_controller_filter")
 power_button = _load_sibling("power_button")
 
 MODES = game_profiles.MODES
+MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles")
 
 class Plugin:
     async def _main(self):
@@ -49,6 +50,7 @@ class Plugin:
         self.mode = "native"
         self.buttons = {}
         self.profiles = {}
+        self.modules = dict.fromkeys(MODULES, True)
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
         self.dsu = gyro_dsu.GyroDsu(self.dir / "gyro-dsu-installed", decky.logger)
         self.dsu_supported = self.rgb.steam_supported or targets.composite_name() == "Lenovo Legion Go"
@@ -65,11 +67,7 @@ class Plugin:
         self.global_vibration = {}
         self.steam_filter = (steam_controller_filter.SteamFilter(Path(decky.DECKY_USER_HOME))
                              if self.rgb.steam_supported else None)
-        if self.steam_filter is not None:
-            try:
-                ogui_bridge.schedule_steam_filter(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
-            except Exception as error:
-                decky.logger.warning("Filtre des manettes Steam : %s", error)
+        self.filter_schedule_failed = False
         self.fan = fan_control.FanControl(self.dir / "fan-control.json", decky.logger,
                                           fan_logic, joystick_rgb.suspend_offset,
                                           joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
@@ -84,6 +82,10 @@ class Plugin:
             self.profiles = game_profiles.load(s.get("profiles"), button_keys)
             self.global_vibration = game_profiles.vibration_settings(s.get("vibration")) or {}
             self.global_dsu = s.get("dsu") is True
+            modules = s.get("modules")
+            if isinstance(modules, dict):
+                self.modules.update({key: value for key, value in modules.items()
+                                     if key in MODULES and type(value) is bool})
         except (OSError,ValueError,TypeError):
             pass
         self.proc = None
@@ -94,6 +96,10 @@ class Plugin:
         self.button_message = ""
         self.lock = asyncio.Lock()
         self.global_mode, self.global_buttons = self.mode, self.buttons.copy()
+        if not self.modules["gyro"]:
+            self.mode = "native"
+        if not self.modules["buttons"]:
+            self.buttons = {}
         self.game_id, self.game_name = None, ""
         self.game_ambiguous = False
         self.profile_active = False
@@ -114,13 +120,15 @@ class Plugin:
         self.target = ""
         self.target_name = ""
         self.has_root = os.geteuid() == 0
+        if self.steam_filter is not None:
+            await self._schedule_filter()
+        if not self.modules["fan"]:
+            await asyncio.to_thread(self.fan.set_module_enabled, False)
         if not self.has_root:
             self.status = "error"
             self.message = "rootRequired"
-        try:
-            self._cache_ogui(await self._ogui_call("upgrade"))
-        except Exception as error:
-            decky.logger.warning("Mise à jour de l’extension OGUI : %s", error)
+        if self.modules["controller"]:
+            await self._upgrade_ogui()
         await self._refresh_target()
         if self.has_root and any(Path("/run").joinpath(name).is_file() for name in
                                  ("legion-go-2-gyro-relay.json", "legion-go-2-gyro-profile.json")):
@@ -132,7 +140,7 @@ class Plugin:
         await self._sync_dsu()
         await self._sync_vibration({})
         self.watch = asyncio.create_task(self._supervise())
-        self.rgb_watch = asyncio.create_task(self.rgb.watch())
+        self.rgb_watch = asyncio.create_task(self.rgb.watch()) if self.modules["rgb"] else None
         self.fan_watch = asyncio.create_task(self._watch_fan())
         self.power_button_watch = None
         session_home = getattr(decky, "DECKY_USER_HOME", "")
@@ -157,7 +165,7 @@ class Plugin:
 
     async def set_vibration_setting(self, setting, value):
         async with self.lock:
-            if (self.closing or self.profile_active or self.game_ambiguous or not isinstance(setting, str)
+            if (self.closing or not self.modules["vibration"] or self.profile_active or self.game_ambiguous or not isinstance(setting, str)
                     or game_profiles.vibration_settings({setting: value}) is None):
                 return {**await self.get_vibration_status(), "failed": True}
             previous = self.global_vibration
@@ -172,36 +180,48 @@ class Plugin:
             return await self.get_vibration_status()
 
     async def test_vibration(self):
-        return await asyncio.to_thread(self.vibration.test)
+        async with self.lock:
+            return self.modules["vibration"] and await asyncio.to_thread(self.vibration.test)
 
     async def get_fps_dpi(self):
         return await asyncio.to_thread(self.fps_dpi.update)
 
     async def set_fps_dpi(self, dpi):
-        return await asyncio.to_thread(self.fps_dpi.update, dpi)
+        async with self.lock:
+            if not self.modules["fps"]:
+                return {"dpi": None, "options": [], "failed": True}
+            return await asyncio.to_thread(self.fps_dpi.update, dpi)
 
     async def get_fan_status(self):
         return await asyncio.to_thread(self.fan.status)
 
     async def set_fan_settings(self, changes):
-        result = await asyncio.to_thread(self.fan.update, changes)
-        self.fan_changed.set()
-        return result
+        async with self.lock:
+            if not self.modules["fan"]:
+                return await self.get_fan_status()
+            result = await asyncio.to_thread(self.fan.update, changes)
+            self.fan_changed.set()
+            return result
 
     async def reset_fan_settings(self):
-        result = await asyncio.to_thread(self.fan.reset)
-        self.fan_changed.set()
-        return result
+        async with self.lock:
+            if not self.modules["fan"]:
+                return await self.get_fan_status()
+            result = await asyncio.to_thread(self.fan.reset)
+            self.fan_changed.set()
+            return result
 
     def _save(self):
         tmp = self.pref.with_suffix(".tmp")
         with open(tmp,"w") as f:
             json.dump({"mode": self.global_mode, "buttons": self.global_buttons, "vibration": self.global_vibration,
-                       "dsu": self.global_dsu, "profiles": self.profiles}, f)
+                       "dsu": self.global_dsu, "profiles": self.profiles, "modules": self.modules}, f)
         os.replace(tmp,self.pref)
 
     def _result(self):
-        return {"mode": self.mode, "state": self.status, "message": self.message,
+        return {"modules": self.modules.copy(), "moduleAvailable": {
+                    "dsu": self.dsu_supported, "fan": self.fan.model_supported, "filter": self.steam_filter is not None},
+                "mode": self.mode, "state": self.status, "message": self.message,
                 "target": self.target, "targetName": self.target_name,
                 "buttons": self.buttons, "buttonsActive": self.buttons_active,
                 "buttonMessage": self.button_message, "ogui": self.ogui,
@@ -210,33 +230,90 @@ class Plugin:
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
                 "profileMessage": self.profile_message,
                 "vibrationRevision": self.vibration_revision,
+                "fanHandoffPending": self.fan.handoff_pending,
                 "gyroDsu": {**self.dsu.status(), "enabled": self.dsu_enabled,
-                            "blocked": self._dsu_blocked()} if self.dsu_supported else None,
-                "steamFilterState": self.steam_filter.status() if self.steam_filter else None}
+                            "blocked": self._dsu_blocked()} if self.dsu_supported and self.modules["dsu"] else None,
+                "steamFilterState": self._filter_status(),
+                "steamFilterScheduleFailed": self.filter_schedule_failed}
 
-    def _active_dsu_profile(self):
-        selected = self.profiles.get(self.game_id)
+    def _filter_status(self):
+        if self.steam_filter is None:
+            return None
+        return self.steam_filter.status() if self.modules["filter"] else (
+            "pending" if self.steam_filter.record.is_file() else None)
+
+    async def _schedule_filter(self):
+        try:
+            await asyncio.to_thread(ogui_bridge.schedule_steam_filter, getattr(decky, "DECKY_USER", ""),
+                                    decky.DECKY_USER_HOME, preferences=self.pref)
+        except Exception as error:
+            decky.logger.warning("Filtre des manettes Steam : %s", error)
+            self.filter_schedule_failed = True
+            return False
+        self.filter_schedule_failed = False
+        return True
+
+    async def set_module(self, name, enabled):
+        async with self.lock:
+            if (self.closing or not isinstance(name, str) or name not in MODULES
+                    or type(enabled) is not bool or self.modules[name] == enabled):
+                return self._result()
+            self.modules[name] = enabled
+            try:
+                self._save()
+            except OSError:
+                self.modules[name] = not enabled
+                raise
+            if name == "fan":
+                await asyncio.to_thread(self.fan.set_module_enabled, enabled)
+                self.fan_changed.set()
+            elif name == "rgb":
+                if enabled:
+                    self.rgb.reset_tracking()
+                    self.rgb_watch = asyncio.create_task(self.rgb.watch())
+                elif self.rgb_watch:
+                    self.rgb_watch.cancel()
+                    await asyncio.gather(self.rgb_watch, return_exceptions=True)
+                    self.rgb_watch = None
+            elif name == "filter":
+                if self.steam_filter is not None:
+                    await self._schedule_filter()
+            else:
+                if name == "profiles" and not enabled:
+                    self.game_id, self.game_name, self.game_ambiguous = None, "", False
+                if name == "controller" and enabled:
+                    async with self.ogui_lock:
+                        await self._upgrade_ogui()
+                if name == "gyro" and not enabled:
+                    async with self.gyro_test_lock:
+                        self.gyro_reader = None
+                await self._sync_game_profile(force=True)
+                self.reconnect.set()
+        return self._result()
+
+    def _active_profile(self):
+        selected = self.profiles.get(self.game_id) if self.modules["profiles"] else None
         return selected if selected is not None and selected.get("enabled", True) else None
 
     def _dsu_blocked(self):
-        return self.mode == "left" and self.target != "xbox-elite"
+        return self.modules["gyro"] and self.mode == "left" and self.target != "xbox-elite"
 
     async def _sync_dsu(self, *, force=False):
         if self.closing or not self.has_root or not self.dsu_supported:
             return
-        selected = self._active_dsu_profile()
+        selected = self._active_profile()
         desired = selected.get("dsu", self.global_dsu) if selected is not None else self.global_dsu
         was_enabled = self.dsu_enabled
-        self.dsu_enabled = desired and self.dsu.installed and not self._dsu_blocked()
+        self.dsu_enabled = self.modules["dsu"] and desired and self.dsu.installed and not self._dsu_blocked()
         if self.dsu_enabled or was_enabled or force or self.dsu.process is not None or self.dsu.error is not None:
             await asyncio.to_thread(self.dsu.sync, self.dsu_enabled, force=force)
 
     async def set_gyro_dsu(self, scope, enabled, install=False):
         async with self.lock:
-            selected = self._active_dsu_profile()
+            selected = self._active_profile()
             current_scope = self.game_id if selected is not None else None
             if (self.closing or self.game_ambiguous or not self.has_root or not self.dsu_supported
-                    or self._dsu_blocked()
+                    or not self.modules["dsu"] or self._dsu_blocked()
                     or scope != current_scope or type(enabled) is not bool or type(install) is not bool):
                 return self._result()
             if enabled and not self.dsu.installed:
@@ -262,7 +339,7 @@ class Plugin:
         if app_id is not None and game is None:
             return self._result()
         async with self.lock:
-            if self.closing:
+            if self.closing or not self.modules["profiles"]:
                 return self._result()
             self.game_ambiguous = ambiguous is True
             if self.game_ambiguous:
@@ -278,15 +355,19 @@ class Plugin:
     async def update_game_profile(self, app_id, field, value):
         game = game_profiles.app_id(app_id)
         async with self.lock:
-            if self.closing or not game or game != self.game_id or not isinstance(field, str):
+            if self.closing or not self.modules["profiles"] or not game or game != self.game_id or not isinstance(field, str):
                 return self._result()
             settings = self.profiles.get(game)
             if settings is None or not settings.get("enabled", True):
                 return self._result()
             candidate = {**settings}
             if field in ("controller", "mode"):
+                if not self.modules["controller" if field == "controller" else "gyro"]:
+                    return self._result()
                 candidate[field] = value
             elif field in game_profiles.VIBRATION_FIELDS:
+                if not self.modules["vibration"]:
+                    return self._result()
                 attribute = game_profiles.VIBRATION_FIELDS[field]
                 candidate["vibration"] = settings.get("vibration", {}).copy()
                 if value == "global":
@@ -294,6 +375,8 @@ class Plugin:
                 else:
                     candidate["vibration"][attribute] = value
             elif field in button_keys.BUTTON_SOURCES:
+                if not self.modules["buttons"]:
+                    return self._result()
                 candidate["buttons"] = settings["buttons"].copy()
                 if value == "default":
                     candidate["buttons"].pop(field, None)
@@ -325,13 +408,13 @@ class Plugin:
     async def set_game_profile_enabled(self, app_id, enabled):
         game = game_profiles.app_id(app_id)
         async with self.lock:
-            if self.closing or not game or game != self.game_id or type(enabled) is not bool:
+            if self.closing or not self.modules["profiles"] or not game or game != self.game_id or type(enabled) is not bool:
                 return self._result()
             settings = self.profiles.get(game)
             if enabled == (settings is not None and settings.get("enabled", True)):
                 return self._result()
             if settings is None:
-                controller = self.target if (self.ogui["state"] == "ready"
+                controller = self.target if (self.modules["controller"] and self.ogui["state"] == "ready"
                                              and self.target in game_profiles.CONTROLLERS) else ""
                 settings = {"controller": controller, "mode": self.global_mode, "buttons": self.global_buttons.copy(),
                             "dsu": self.global_dsu}
@@ -347,12 +430,12 @@ class Plugin:
 
     async def _sync_game_profile(self, force=False):
         """Switch effective inputs without writing the global settings."""
-        selected = self.profiles.get(self.game_id)
-        active = selected is not None and selected.get("enabled", True)
+        selected = self._active_profile()
+        active = selected is not None
         await self._sync_vibration(selected.get("vibration", {}) if active else {})
-        mode = selected["mode"] if active else self.global_mode
-        buttons = selected["buttons"] if active else self.global_buttons
-        controller = selected["controller"] if active else ""
+        mode = (selected["mode"] if active else self.global_mode) if self.modules["gyro"] else "native"
+        buttons = (selected["buttons"] if active else self.global_buttons) if self.modules["buttons"] else {}
+        controller = selected["controller"] if active and self.modules["controller"] else ""
         if force:
             self.controller_blocked = None
             self.profile_message = ""
@@ -423,6 +506,11 @@ class Plugin:
     async def _sync_vibration(self, desired=None, *, force=False):
         if self.closing or not self.has_root:
             return
+        if not self.modules["vibration"]:
+            self.applied_vibration = None
+            if self.vibration.journal.is_file():
+                await asyncio.to_thread(self.vibration.apply_profile, {})
+            return
         if desired is None:
             profile = self.profiles.get(self.game_id, {})
             desired = profile.get("vibration", {}) if profile.get("enabled", True) else {}
@@ -455,9 +543,9 @@ class Plugin:
         resumed = (offset is not None and self.ogui_suspend_offset is not None
                    and offset - self.ogui_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
         self.ogui_suspend_offset = offset
-        if refresh_ogui is True or resumed:
+        if self.modules["controller"] and (refresh_ogui is True or resumed):
             self._check_ogui_after_session_change()
-        if time.monotonic() >= self.ogui_check_after:
+        if self.modules["controller"] and time.monotonic() >= self.ogui_check_after:
             async with self.ogui_lock:
                 if time.monotonic() >= self.ogui_check_after:
                     await self._refresh_ogui()
@@ -467,6 +555,8 @@ class Plugin:
         if self.closing:
             return None
         async with self.gyro_test_lock:
+            if not self.modules["gyro"]:
+                return None
             if self.gyro_reader is None:
                 self.gyro_reader = self._relay_api().GyroReader(None, composite_name=targets.composite_name())
             return await asyncio.to_thread(self.gyro_reader.sample)
@@ -475,14 +565,14 @@ class Plugin:
         return self.rgb.status()
 
     async def track_rgb_settings(self):
-        return self.rgb.track()
+        return self.rgb.track() if self.modules["rgb"] else None
 
     async def track_steam_rgb_brightness(self, enabled, brightness):
-        if not self.closing and type(enabled) is bool and type(brightness) is int and 0 <= brightness <= 100:
+        if self.modules["rgb"] and not self.closing and type(enabled) is bool and type(brightness) is int and 0 <= brightness <= 100:
             self.rgb.track_steam_brightness(enabled, brightness)
 
     async def set_rgb_settings(self, changes):
-        if self.closing or not isinstance(changes, dict):
+        if self.closing or not self.modules["rgb"] or not isinstance(changes, dict):
             return self.rgb.status(failed=True)
         limits = {"hue": 300, "brightness": 100, "speed": 100}
         for key, value in changes.items():
@@ -498,6 +588,12 @@ class Plugin:
     async def _ogui_call(self, action, *args):
         return await ogui_bridge.call(getattr(decky, "DECKY_USER", ""),
                                       decky.DECKY_USER_HOME, action, *args)
+
+    async def _upgrade_ogui(self):
+        try:
+            self._cache_ogui(await self._ogui_call("upgrade"))
+        except Exception as error:
+            decky.logger.warning("Mise à jour de l’extension OGUI : %s", error)
 
     def _check_ogui_after_session_change(self):
         self.ogui_load_until = time.monotonic() + 15
@@ -522,6 +618,8 @@ class Plugin:
 
     async def install_ogui_extension(self):
         async with self.ogui_lock:
+            if not self.modules["controller"]:
+                return self._result()
             self.ogui_message = ""
             try:
                 self._cache_ogui(await self._ogui_call("install"))
@@ -533,7 +631,9 @@ class Plugin:
     async def restart_steam(self):
         async with self.ogui_lock:
             try:
-                if self.steam_filter and self.steam_filter.status() == "pending":
+                if self._filter_status() == "pending":
+                    if not await self._schedule_filter():
+                        return self._result()
                     await self._ogui_call("restart_steam", "controller_filter")
                 else:
                     await self._ogui_call("restart_steam")
@@ -546,7 +646,7 @@ class Plugin:
 
     async def set_controller(self, target):
         async with self.lock, self.ogui_lock:
-            if self.profile_active or self.game_ambiguous:
+            if not self.modules["controller"] or self.profile_active or self.game_ambiguous:
                 return self._result()
             self.ogui_message = ""
             try:
@@ -616,7 +716,7 @@ class Plugin:
     async def _refresh_gyro(self):
         if not self.has_root:
             return
-        applied = self.mode if self.target != "xbox-elite" else "native"
+        applied = self.mode if self.modules["gyro"] and self.target != "xbox-elite" else "native"
         try:
             await asyncio.to_thread(self._apply_gyro_filter, applied)
         except handle_gyro.HandlesUnavailable:
@@ -640,7 +740,7 @@ class Plugin:
             self._suspend_xbox()
 
     async def _start(self):
-        if self.closing or not self.buttons or (self.proc is not None and self.proc.returncode is None):
+        if self.closing or not self.modules["buttons"] or not self.buttons or (self.proc is not None and self.proc.returncode is None):
             return
         if not self.has_root:
             raise RuntimeError("Decky doit exécuter ce plugin avec les droits root.")
@@ -736,7 +836,7 @@ class Plugin:
         if not isinstance(mode, str) or mode not in MODES:
             return self._result()
         async with self.lock:
-            if self.profile_active or self.game_ambiguous:
+            if not self.modules["gyro"] or self.profile_active or self.game_ambiguous:
                 return self._result()
             try:
                 self.mode = mode
@@ -756,7 +856,7 @@ class Plugin:
         if button not in button_keys.BUTTON_SOURCES or (key != "default" and key not in button_keys.ACTIONS):
             return self._result()
         async with self.lock:
-            if self.profile_active or self.game_ambiguous:
+            if not self.modules["buttons"] or self.profile_active or self.game_ambiguous:
                 return self._result()
             if self.buttons.get(button, "default") == key:
                 return self._result()
@@ -792,6 +892,12 @@ class Plugin:
             self.reconnect.clear()
             async with self.lock:
                 if self.closing:
+                    continue
+                settling = (self.proc is not None or self.scoped_controller or self.ogui.get("temporary")
+                            or (self.dir / handle_gyro.RECOVERY_NAME).is_file()
+                            or handle_gyro.JOURNAL.is_file())
+                if not settling and not any(self.modules[name] for name in ("controller", "gyro", "dsu", "buttons", "profiles")):
+                    await self._sync_vibration()
                     continue
                 if not await self._refresh_target():
                     await self._sync_dsu()

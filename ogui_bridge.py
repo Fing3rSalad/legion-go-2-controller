@@ -68,12 +68,13 @@ def schedule_removal(username, user_home):
                         description="Remove Legion Go 2 OpenGamepadUI extension")
 
 
-def schedule_steam_filter(username, user_home, *, remove=False):
+def schedule_steam_filter(username, user_home, *, remove=False, preferences=None):
     script = Path(__file__).resolve().with_name("steam_controller_filter.py")
-    action = "remove" if remove else "ensure"
-    description = "Remove" if remove else "Apply"
+    action = "remove" if remove else "configure" if preferences is not None else "ensure"
+    args = (str(preferences),) if action == "configure" else ()
+    description = "Remove" if remove else "Sync"
     _schedule_user_task(username, user_home, script, action, str(script.parent),
-                        description=f"{description} Legion Go 2 Steam controller filter")
+                        *args, description=f"{description} Legion Go 2 Steam controller filter")
 
 
 async def run_in_session(username, user_home, *command):

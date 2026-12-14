@@ -1,4 +1,4 @@
-import { ButtonItem, ConfirmModal, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField, showModal, staticClasses } from "@decky/ui";
+import { ButtonItem, ConfirmModal, DropdownItem, Field, ModalRoot, PanelSection, PanelSectionRow, SliderField, ToggleField, showModal, staticClasses } from "@decky/ui";
 import { definePlugin, callable } from "@decky/api";
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
@@ -15,7 +15,11 @@ type Status = { target: string; targetName: string; mode: Mode; state: string; m
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string;
   gameProfile?: {vibration?: VibrationOverrides} | null};
 type PluginStatus = Status & ProfileStatus & {
+  modules: Record<ModuleName, boolean>;
+  moduleAvailable: Partial<Record<ModuleName, boolean>>;
   steamFilterState: "ready" | "pending" | "unverified" | null;
+  steamFilterScheduleFailed: boolean;
+  fanHandoffPending: boolean;
   vibrationRevision: number;
   gyroDsu: {installed: boolean; enabled: boolean; blocked: boolean; running: boolean;
     rightAvailable: boolean; error: MessageKey | null} | null;
@@ -29,6 +33,13 @@ const setButton = callable<[Button,string],PluginStatus>("set_button");
 const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const setGyroDsu = callable<[string | null, boolean, boolean],PluginStatus>("set_gyro_dsu");
+const moduleLabels = {
+  controller: "virtualController", gyro: "moduleGyro", dsu: "gyroDsu", buttons: "extraButtons",
+  vibration: "vibration", fps: "fpsMouse", rgb: "moduleRgb", fan: "fanControl",
+  filter: "moduleFilter", profiles: "moduleProfiles",
+} satisfies Record<string, MessageKey>;
+type ModuleName = keyof typeof moduleLabels;
+const setModule = callable<[ModuleName, boolean], PluginStatus>("set_module");
 const controllers: {label: string; short: string; data: Controller; icon: string}[] = [
   {label:"Xbox One Elite", short:"Xbox", data:"xbox-elite", icon:"xboxelite.png"},
   {label:"DualSense Edge", short:"Edge", data:"ds5-edge", icon:"ps5.png"},
@@ -132,7 +143,64 @@ const controllerNotches = controllers.map((option, index) => ({
   label: <ControllerNotch {...option}/>, notchIndex: index, value: index,
 }));
 
-function Content() {
+function Modules({initial, onStatus, closeModal}: {
+  initial: PluginStatus; onStatus: (status: PluginStatus) => void; closeModal?: () => void;
+}) {
+  const {t} = useTranslation();
+  const [status, setStatus] = useState(initial);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (pending || !status.fanHandoffPending) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void getStatus(false).then(next => {
+        if (active && !busy.current) setStatus(next);
+      }).catch(() => undefined);
+    }, 1000);
+    return () => {active = false; clearInterval(timer);};
+  }, [pending, status.fanHandoffPending]);
+  const change = async (name: ModuleName, enabled: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    setFailed(false);
+    try {
+      const next = await setModule(name, enabled);
+      setStatus(next);
+      onStatus(next);
+      setFailed(next.modules[name] !== enabled);
+    } catch (error) {
+      setFailed(true);
+      console.error("Legion Go 2 Controller:", error);
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  };
+  return <ModalRoot onCancel={closeModal}>
+    <div style={{maxHeight: "68vh", overflowY: "auto"}}>
+      <PanelSection title={t("modules")}>
+        <PanelSectionRow><Field description={t("modulesHelp")} focusable={false}/></PanelSectionRow>
+        {(Object.keys(moduleLabels) as ModuleName[]).map(name => {
+          const supported = status.moduleAvailable[name] !== false;
+          const description = name === "fan" && status.fanHandoffPending ? "fanHandoffPending" :
+            name === "filter" && status.steamFilterScheduleFailed && status.steamFilterState === "pending" ? "moduleFilterScheduleFailed" :
+            name === "filter" && status.steamFilterState === "pending" ? "moduleFilterRestart" : undefined;
+          return <PanelSectionRow key={name}>
+            <ToggleField label={t(moduleLabels[name])} checked={supported && status.modules[name]}
+              description={description ? t(description) : undefined}
+              disabled={pending || !supported} onChange={enabled => void change(name, enabled)}/>
+          </PanelSectionRow>;
+        })}
+        {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
+      </PanelSection>
+    </div>
+  </ModalRoot>;
+}
+
+function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void}) {
   const { t, statusText } = useTranslation();
   const [status,setStatus] = useState<PluginStatus>();
   const [busy,setBusy] = useState(false);
@@ -161,6 +229,7 @@ function Content() {
     const update = (refreshOgui = false) => {getStatus(refreshOgui).then(s => {
       if (alive) {
         setStatus(s);
+        syncWatchers(s);
         setFailure(previous => previous === "read" ? undefined : previous);
       }
     }).catch(error => {
@@ -177,16 +246,21 @@ function Content() {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  },[busy]);
+  },[busy, syncWatchers]);
   const invoke = useCallback(async (fn:()=>Promise<PluginStatus>) => {
     setBusy(true);setFailure(undefined);
-    try {setStatus(await fn());}
+    try {
+      const next = await fn();
+      setStatus(next);
+      syncWatchers(next);
+    }
     catch(error){
       setFailure("action");
       console.error("Legion Go 2 Controller:", error);
     }
     finally {setBusy(false);}
-  },[]);
+  },[syncWatchers]);
+  const enabled = (name: ModuleName) => status?.modules[name] !== false;
   const gyroMode = status?.mode;
   const xbox = status?.target === "xbox-elite";
   const dsu = status?.gyroDsu;
@@ -263,14 +337,17 @@ function Content() {
     {filterPending && <PanelSection>
       {restartSteamButton}
       {restartMessage}
+      {status?.steamFilterScheduleFailed && <PanelSectionRow>
+        <Field description={t("moduleFilterScheduleFailed")} focusable={false}/>
+      </PanelSectionRow>}
     </PanelSection>}
     {filterUnverified && <PanelSection>
       <PanelSectionRow><Field description={t("steamFilterUnverified")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
-    {gameAmbiguous && <PanelSection>
+    {enabled("profiles") && gameAmbiguous && <PanelSection>
       <PanelSectionRow><Field description={t("gameProfileAmbiguous")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
-    {status && gameId && <PanelSection>
+    {enabled("profiles") && status && gameId && <PanelSection>
       <PanelSectionRow>
         <ToggleField label={t("useGameProfile")} description={status.gameName || gameId} checked={profileEnabled}
           disabled={busy || !!controllerPreview || !!gyroPreview}
@@ -278,7 +355,7 @@ function Content() {
       </PanelSectionRow>
       {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
     </PanelSection>}
-    <PanelSection title={t("virtualController")}>
+    {enabled("controller") && <PanelSection title={t("virtualController")}>
       {oguiState === "ready" ? <PanelSectionRow>
         <IconSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
           label={currentController?.label || t("defaultController")}
@@ -310,8 +387,8 @@ function Content() {
       {!status?.gameId && status?.profileMessage && <PanelSectionRow>
         <Field description={statusText(status.profileMessage)} focusable={false}/>
       </PanelSectionRow>}
-    </PanelSection>
-    <PanelSection title={t("gyro")}>
+    </PanelSection>}
+    {enabled("gyro") && <PanelSection title={t("gyro")}>
       {!xbox && <PanelSectionRow>
         <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
           value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
@@ -338,7 +415,7 @@ function Content() {
           {t("gyroTestButton")}
         </ButtonItem>
       </PanelSectionRow>}
-    </PanelSection>
+    </PanelSection>}
     {dsu && <PanelSection>
       <PanelSectionRow>
         <ToggleField label={t("gyroDsu")} description={t(dsuDescription)}
@@ -359,7 +436,7 @@ function Content() {
       </PanelSectionRow>}
       {dsu?.error && <PanelSectionRow><Field description={t(dsu.error)} focusable={false}/></PanelSectionRow>}
     </PanelSection>}
-    <PanelSection title={t("extraButtons")}>
+    {enabled("buttons") && <PanelSection title={t("extraButtons")}>
       <PanelSectionRow>
         <DropdownItem label={t("desktop")} rgOptions={buttonActions}
           selectedOption={status?.buttons?.desktop ?? "default"} disabled={inputsLocked || !status}
@@ -378,17 +455,28 @@ function Content() {
       {status?.buttonMessage && <PanelSectionRow><div>{statusText(status.buttonMessage)}</div></PanelSectionRow>}
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
-    </PanelSection>
-    <VibrationSection t={t} gameId={profileGame} overrides={profileGame ? status?.gameProfile?.vibration : undefined}
+    </PanelSection>}
+    {enabled("vibration") && <VibrationSection t={t} gameId={profileGame} overrides={profileGame ? status?.gameProfile?.vibration : undefined}
       hardwareRevision={status?.vibrationRevision}
       disabled={inputsLocked || !status} onProfileChange={(game, field, value) => void invoke(
-        () => updateGameProfile(game, field, value))}/>
-    <FpsMouseSection t={t}/>
-    <RgbSection t={t}/>
-    <FanSection t={t}/>
-    <PanelSection>
+        () => updateGameProfile(game, field, value))}/>}
+    {enabled("fps") && <FpsMouseSection t={t}/>}
+    {enabled("rgb") && <RgbSection t={t}/>}
+    {enabled("fan") && <FanSection t={t}/>}
+    {status?.fanHandoffPending && <PanelSection>
+      <PanelSectionRow><Field description={t("fanHandoffPending")} focusable={false}/></PanelSectionRow>
+    </PanelSection>}
+    <PanelSection title={t("modulesSelection")}>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.9.0</span>}
+        <ButtonItem layout="below" disabled={!status || busy} onClick={() => {
+          if (status) showModal(<Modules initial={status} onStatus={next => {
+            setStatus(next);
+            syncWatchers(next);
+          }}/>);
+        }}>{t("modules")}</ButtonItem>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.0.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
@@ -396,13 +484,37 @@ function Content() {
 }
 
 export default definePlugin(() => {
-  const stopRgb = watchSteamRgb();
-  const stopProfiles = watchActiveGame();
+  let stopRgb: (() => void) | undefined;
+  let stopProfiles: (() => void) | undefined;
+  let disposed = false;
+  let initialized = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const syncWatchers = ({modules}: PluginStatus) => {
+    if (disposed) return;
+    initialized = true;
+    clearTimeout(retry);
+    if (modules.rgb) stopRgb ??= watchSteamRgb();
+    else {stopRgb?.(); stopRgb = undefined;}
+    if (modules.profiles) stopProfiles ??= watchActiveGame();
+    else {stopProfiles?.(); stopProfiles = undefined;}
+  };
+  const initialize = () => {
+    if (initialized || disposed) return;
+    void getStatus(false).then(syncWatchers).catch(() => {
+      if (!initialized && !disposed) retry = setTimeout(initialize, 1000);
+    });
+  };
+  initialize();
   return {
     name: "Legion Go 2 Controller",
     titleView: <ControllerTitle/>,
-    content: <Content/>,
+    content: <Content syncWatchers={syncWatchers}/>,
     icon: <LegionGoIcon/>,
-    onDismount: () => { stopProfiles(); stopRgb(); },
+    onDismount: () => {
+      disposed = true;
+      clearTimeout(retry);
+      stopProfiles?.();
+      stopRgb?.();
+    },
   };
 });

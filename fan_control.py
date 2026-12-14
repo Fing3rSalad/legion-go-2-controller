@@ -53,6 +53,7 @@ class FanControl:
         self.model_supported = False
         self.available = False
         self.closed = False
+        self.module_enabled = True
         self.sensor = None
         self.telemetry = None
         self.fault = False
@@ -128,9 +129,19 @@ class FanControl:
         with self.lock:
             return self._snapshot()
 
+    @property
+    def handoff_pending(self):
+        return not self.module_enabled and (self.override or self.ownership.is_file())
+
+    def set_module_enabled(self, enabled):
+        with self.lock:
+            self.module_enabled = enabled
+            if self.available and (self.settings["enabled"] or self.override or self.ownership.is_file()):
+                self._apply()
+
     def update(self, changes):
         with self.lock:
-            if self.closed or not self.available:
+            if self.closed or not self.module_enabled or not self.available:
                 return self._snapshot(failed=True)
             try:
                 updated = self._validated(self.settings, changes)
@@ -335,10 +346,12 @@ class FanControl:
 
     def _apply(self):
         try:
-            if self.closed or not self.settings["enabled"] or self.fault and self.override:
+            if self.closed or not self.module_enabled or not self.settings["enabled"] or self.fault and self.override:
                 self._release()
-                self.target, self.telemetry, self.fault = None, None, False
-                self.conflict = False
+                self.target, self.telemetry = None, None
+                self.fault = self.handoff_pending
+                if not self.fault:
+                    self.conflict = False
                 return
             offset = self.suspend_offset()
             resumed = offset is not None and self.offset is not None and offset - self.offset >= self.suspend_threshold
@@ -377,9 +390,10 @@ class FanControl:
 
     def tick(self):
         with self.lock:
-            if self.available and not self.closed and (self.settings["enabled"] or self.override or self.ownership.is_file()):
+            active = self.module_enabled and self.settings["enabled"]
+            if self.available and not self.closed and (active or self.override or self.ownership.is_file()):
                 self._apply()
-                return _INTERVAL if self.settings["enabled"] or self.override or self.ownership.is_file() else None
+                return _INTERVAL if active or self.override or self.ownership.is_file() else None
             return None
 
     def close(self):

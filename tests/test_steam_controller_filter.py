@@ -24,6 +24,21 @@ class SteamControllerFilterTests(unittest.TestCase):
     def ids(self):
         return read_entry(self.config.read_bytes())[1]
 
+    def test_module_can_remove_and_reapply_its_entries_with_plugin_installed(self):
+        plugin = self.home / "plugin"
+        plugin.mkdir()
+        preferences = self.home / "preferences.json"
+        self.config.write_bytes(EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"17EF/61EB"\n}\n'))
+        self.filter.configure(plugin, preferences)
+        self.assertEqual(self.ids(), ["17EF/61EB", "17ef/61ed"])
+        preferences.write_text('{"modules":{"filter":false}}')
+        self.filter.configure(plugin, preferences)
+        self.assertEqual(self.ids(), ["17EF/61EB"])
+        self.assertFalse(self.filter.record.exists())
+        preferences.write_text('{"modules":{"filter":true}}')
+        self.filter.configure(plugin, preferences)
+        self.assertEqual(self.ids(), ["17EF/61EB", "17ef/61ed"])
+
     def test_restart_stays_pending_until_both_ids_are_present(self):
         self.assertEqual(self.filter.status(), "pending")
         self.config.write_bytes(EMPTY.replace(b'}\n', b'\t"controller_blacklist"\t"17EF/61EB"\n}\n'))

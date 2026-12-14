@@ -52,6 +52,11 @@ class JoystickRgb:
             self.steam_supported = PRODUCT_NAME.read_text(encoding="ascii").strip() in STEAM_RGB_MODELS
         except (OSError, ValueError):
             self.steam_supported = False
+        self.baseline = None
+        self.last_applied = None
+        self.reset_tracking()
+
+    def reset_tracking(self):
         self.previous = self._snapshot()
         self.device = self._device()
         self.steam_brightness = None
@@ -60,8 +65,6 @@ class JoystickRgb:
         self.ready_since = None
         self.attempts = 0
         self.offset = suspend_offset()
-        self.baseline = None
-        self.last_applied = None
 
     def _read(self, name):
         return (self.path / name).read_text(encoding="ascii").strip()

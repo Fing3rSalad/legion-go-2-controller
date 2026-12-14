@@ -104,7 +104,7 @@ class SteamFilter:
             return "unverified"
         return self._status
 
-    def apply_if_closed(self, *, remove, plugin_dir=None):
+    def apply_if_closed(self, *, remove, plugin_dir=None, still_desired=None):
         # Steam rewrites config.vdf when exiting. Return the PID to wait for if active.
         if not self.config.is_file() or (remove and not self.record.is_file()):
             return None
@@ -114,6 +114,8 @@ class SteamFilter:
             if os.name == "posix":
                 fcntl.flock(lock, fcntl.LOCK_EX)
             if plugin_dir is not None and plugin_dir.is_dir() == remove:
+                return None
+            if still_desired is not None and not still_desired():
                 return None
             data = self.config.read_bytes()
             entry, ids = read_entry(data)
@@ -144,6 +146,26 @@ class SteamFilter:
                 logger.info("Legion Go 2 Steam controller filter %s", "removed" if remove else "applied")
         return None
 
+    def configure(self, plugin_dir, preferences):
+        def removal_requested():
+            try:
+                data = json.loads(preferences.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return False
+            modules = data.get("modules") if isinstance(data, dict) else None
+            return isinstance(modules, dict) and modules.get("filter") is False
+
+        remove = removal_requested()
+
+        def still_desired():
+            return plugin_dir.is_dir() and removal_requested() == remove
+
+        while still_desired():
+            pid = self.apply_if_closed(remove=remove, still_desired=still_desired)
+            if pid is None:
+                return
+            wait_for_steam(pid)
+
     def run(self, plugin_dir, *, remove):
         if remove:
             # Decky briefly removes the directory during updates. If Steam is
@@ -171,7 +193,11 @@ class SteamFilter:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
-        SteamFilter(Path.home()).run(Path(sys.argv[2]), remove=sys.argv[1] == "remove")
+        steam_filter = SteamFilter(Path.home())
+        if sys.argv[1] == "configure":
+            steam_filter.configure(Path(sys.argv[2]), Path(sys.argv[3]))
+        else:
+            steam_filter.run(Path(sys.argv[2]), remove=sys.argv[1] == "remove")
     except (OSError, ValueError, TypeError) as error:
         logger.warning("Legion Go 2 Steam controller filter: %s", type(error).__name__)
         sys.exit(1)

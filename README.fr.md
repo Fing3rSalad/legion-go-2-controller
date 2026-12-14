@@ -60,6 +60,8 @@ Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. T
 
 ## Profils par jeu
 
+Le bouton **Modules**, en bas du panneau, permet de masquer et de désactiver chaque fonctionnalité. Les réglages sont conservés pour une réactivation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Après avoir changé **Correction des commandes doublées**, utilise **Relancer Steam** si le bouton apparaît.
+
 Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
 
 Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
