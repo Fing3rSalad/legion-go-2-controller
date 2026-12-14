@@ -175,7 +175,7 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         await p.update_game_profile("123", "mode", "right")
         status = await p.update_game_profile("123", "page", "Insert")
         self.assertEqual(status["gameProfile"], {
-            "controller": "ds5-edge", "mode": "right", "buttons": {"desktop": "F1", "page": "Insert"},
+            "controller": "ds5-edge", "mode": "right", "buttons": {"desktop": "F1", "page": "Insert"}, "dsu": False,
         })
         stored = json.loads(p.pref.read_text())
         self.assertEqual((stored["mode"], stored["buttons"]), ("native", {"desktop": "F1"}))
@@ -190,14 +190,40 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(status["profileEnabled"])
         self.assertEqual((status["target"], status["mode"], status["buttons"]),
                          ("deck-uhid", "native", {"desktop": "F1"}))
-        await p.set_mode("both")
-        self.assertEqual(p.global_mode, "both")
+        await p.set_mode("right")
+        self.assertEqual(p.global_mode, "right")
         self.assertEqual(p.profiles["123"]["mode"], "left")
         await p.set_active_game(None, "")
         status = await p.set_active_game(123, "Game")
         self.assertFalse(status["profileEnabled"])
         status = await p.set_game_profile_enabled("123", True)
         self.assertEqual((status["target"], status["mode"]), ("ds5-edge", "left"))
+
+    async def test_left_pauses_dsu_without_changing_the_profile_preference(self):
+        p = self.plugin
+        p.dsu_supported = True
+        p.dsu.marker.touch()
+        p.dsu.sync = Mock()
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        await p.set_gyro_dsu("123", True)
+        status = await p.update_game_profile("123", "mode", "left")
+        self.assertTrue(status["gyroDsu"]["blocked"])
+        self.assertFalse(status["gyroDsu"]["enabled"])
+        self.assertTrue(status["gameProfile"]["dsu"])
+        p.dsu.sync.assert_called_with(False, force=False)
+        status = await p.update_game_profile("123", "mode", "native")
+        self.assertFalse(status["gyroDsu"]["blocked"])
+        self.assertTrue(status["gyroDsu"]["enabled"])
+        p.dsu.sync.assert_called_with(True, force=False)
+
+    def test_legacy_both_is_loaded_as_native(self):
+        self.assertEqual(self.backend.game_profiles.gyro_mode("both"), "native")
+        profiles = self.backend.game_profiles.load(
+            {"123": {"mode": "both", "controller": "deck-uhid", "buttons": {}, "dsu": True}},
+            self.backend.button_keys)
+        self.assertEqual(profiles["123"]["mode"], "native")
+        self.assertTrue(profiles["123"]["dsu"])
 
     async def test_legacy_startup_flag_does_not_disable_saved_gyro_mode(self):
         p = self.plugin
@@ -277,6 +303,51 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(p.ogui_message, "restartRequested")
         p._cache_ogui({"state": "ready", "preferred": "deck-uhid"})
         self.assertEqual(p.ogui_message, "")
+
+    async def test_dsu_install_opt_in_is_saved_in_active_profile_and_stops_on_exit(self):
+        p = self.plugin
+        p.dsu_supported = True
+        p.dsu.binary = self.settings / "server"
+        p.dsu.binary.touch()
+
+        def sync(enabled, **kwargs):
+            p.dsu.process = Mock(poll=Mock(return_value=None)) if enabled else None
+
+        p.dsu.sync = Mock(side_effect=sync)
+        p.dsu._read_right_status = Mock()
+        p.profiles["123"] = {"mode": "left", "controller": "", "buttons": {}}
+        self.controller = "xbox-elite"
+        await p._refresh_target()
+        await p.set_active_game("123", "Test")
+        status = await p.set_gyro_dsu("123", True)
+        self.assertFalse(status["gyroDsu"]["installed"])
+        p.dsu.sync.assert_not_called()
+        status = await p.set_gyro_dsu("123", True, True)
+        self.assertTrue(status["gyroDsu"]["running"])
+        p._apply_gyro_filter.assert_called_with("native")
+        stored = json.loads(p.pref.read_text())
+        self.assertFalse(stored["dsu"])
+        self.assertTrue(stored["profiles"]["123"]["dsu"])
+        status = await p.set_active_game(None, "")
+        self.assertFalse(status["gyroDsu"]["running"])
+        p._apply_gyro_filter.assert_called_with("native")
+        p.dsu.sync.assert_called_with(False, force=False)
+
+    async def test_dsu_profile_explicit_off_and_stale_scope_do_not_write_global(self):
+        p = self.plugin
+        p.dsu_supported = True
+        p.dsu.marker.touch()
+        p.dsu.sync = Mock()
+        await p.set_gyro_dsu(None, True)
+        await p.set_active_game("123", "Test")
+        await p.set_game_profile_enabled("123", True)
+        status = await p.set_gyro_dsu("123", False)
+        self.assertFalse(status["gyroDsu"]["enabled"])
+        self.assertTrue(p.global_dsu)
+        await p.set_active_game(None, "")
+        status = await p.set_gyro_dsu("123", False)
+        self.assertTrue(status["gyroDsu"]["enabled"])
+        self.assertFalse(p.profiles["123"]["dsu"])
 
     async def test_unload_schedules_restoration_before_waiting_for_hardware(self):
         p = self.plugin

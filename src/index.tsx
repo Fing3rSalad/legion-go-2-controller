@@ -17,6 +17,8 @@ type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: bo
 type PluginStatus = Status & ProfileStatus & {
   steamFilterState: "ready" | "pending" | "unverified" | null;
   vibrationRevision: number;
+  gyroDsu: {installed: boolean; enabled: boolean; blocked: boolean; running: boolean;
+    rightAvailable: boolean; error: MessageKey | null} | null;
 };
 const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
 const installOgui = callable<[],PluginStatus>("install_ogui_extension");
@@ -26,6 +28,7 @@ const setMode = callable<[Mode],PluginStatus>("set_mode");
 const setButton = callable<[Button,string],PluginStatus>("set_button");
 const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
+const setGyroDsu = callable<[string | null, boolean, boolean],PluginStatus>("set_gyro_dsu");
 const controllers: {label: string; short: string; data: Controller; icon: string}[] = [
   {label:"Xbox One Elite", short:"Xbox", data:"xbox-elite", icon:"xboxelite.png"},
   {label:"DualSense Edge", short:"Edge", data:"ds5-edge", icon:"ps5.png"},
@@ -49,10 +52,9 @@ const oguiHelp: Record<OguiState, MessageKey | null> = {
   unavailable: "oguiUnavailable",
 };
 const modes: {label: MessageKey; data: Mode}[] = [
-  {label:"default", data:"native"},
-  {label:"right", data:"right"},
   {label:"left", data:"left"},
-  {label:"both", data:"both"},
+  {label:"right", data:"right"},
+  {label:"both", data:"native"},
 ];
 const functionKeys = Array.from({length:12}, (_value,index) => ({label:`F${index+1}`, data:`F${index+1}`}));
 
@@ -137,6 +139,7 @@ function Content() {
   const [failure,setFailure] = useState<"read" | "action">();
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
+  const [dsuInstallScope,setDsuInstallScope] = useState<string | null>();
   const firstStatus = useRef(true);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
   const buttonActions = [
@@ -186,17 +189,22 @@ function Content() {
   },[]);
   const gyroMode = status?.mode;
   const xbox = status?.target === "xbox-elite";
-  const gyroConfirmation = ["nativeActive", "nativeRestored", "rightActive", "leftActive", "bothActive"]
+  const dsu = status?.gyroDsu;
+  const gyroBlocked = xbox;
+  const gyroConfirmation = ["nativeActive", "nativeRestored", "rightActive", "leftActive"]
     .includes(status?.message ?? "");
   const gyroMessage = failure ? t("requestFailed") : gyroPreview ? t("applyingGyro") :
     !status ? t("inputConnecting") :
-    xbox || gyroConfirmation ? "" : statusText(status.message);
+    gyroBlocked || gyroConfirmation ? "" : statusText(status.message);
   const oguiState = status?.ogui.state ?? "checking";
   const gameId = status?.gameId;
   const gameAmbiguous = status?.gameAmbiguous ?? false;
   const inputsLocked = busy || gameAmbiguous;
   const profileEnabled = status?.profileEnabled ?? false;
   const profileGame = profileEnabled ? gameId ?? null : null;
+  const dsuInstallOffered = !!dsu && !dsu.blocked && !dsu.installed && dsuInstallScope === profileGame;
+  const dsuDescription = dsu?.blocked ? "gyroDsuBlocked" :
+    dsu?.enabled && dsu.running && !dsu.rightAvailable ? "gyroDsuRightUnavailable" : "gyroDsuRight";
   const controllerMode = controllers.find(option => option.data ===
     (profileEnabled ? status?.target : status?.ogui.preferred || status?.target))?.data;
   const currentController = controllers.find(option => option.data === (controllerPreview ?? controllerMode));
@@ -217,7 +225,7 @@ function Content() {
       apply = () => profileGame ? updateGameProfile(profileGame, "controller", controllerPreview) : setController(controllerPreview);
     } else if (gyroPreview) {
       clear = () => setGyroPreview(undefined);
-      if (gyroPreview === gyroMode || xbox) {
+      if (gyroPreview === gyroMode || gyroBlocked) {
         clear();
         return;
       }
@@ -230,11 +238,12 @@ function Content() {
       void invoke(apply).finally(clear);
     }, 350);
     return () => clearTimeout(timer);
-  },[controllerMode, controllerPreview, gameId, gyroMode, gyroPreview, inputsLocked, invoke, oguiState, profileGame, xbox]);
+  },[controllerMode, controllerPreview, gameId, gyroMode, gyroPreview, inputsLocked, invoke, oguiState, profileGame, gyroBlocked]);
   // A queued slider change belongs to the settings that were active when it was made.
   useEffect(() => {
     setControllerPreview(undefined);
     setGyroPreview(undefined);
+    setDsuInstallScope(undefined);
   }, [gameId, gameAmbiguous, profileEnabled]);
   const applyButton = (button: Button, key: string) => invoke(
     () => profileGame ? updateGameProfile(profileGame, button, key) : setButton(button, key));
@@ -303,24 +312,24 @@ function Content() {
       </PanelSectionRow>}
     </PanelSection>
     <PanelSection title={t("gyro")}>
-      <PanelSectionRow>
+      {!xbox && <PanelSectionRow>
         <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
           value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
-          notchLabels={gyroNotches} disabled={inputsLocked || xbox || !status}
+          notchLabels={gyroNotches} disabled={inputsLocked || gyroBlocked || !status}
           bottomSeparator={gyroMessage || xbox ? "none" : "standard"}
           onChange={value => {
             const option = modes[value];
-            if (option && !inputsLocked && !xbox) {
+            if (option && !inputsLocked && !gyroBlocked) {
               setGyroPreview(option.data === gyroMode ? undefined : option.data);
             }
           }}
         />
-      </PanelSectionRow>
+      </PanelSectionRow>}
       {gyroMessage && <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>}
       {xbox && <PanelSectionRow>
         <Field description={t("xboxUnavailable")} focusable={false} bottomSeparator="standard"/>
       </PanelSectionRow>}
-      {status && !xbox && status.mode !== "native" && status.state === "error" &&
+      {status && !gyroBlocked && status.mode !== "native" && status.state === "error" &&
         <PanelSectionRow><ButtonItem layout="below" disabled={inputsLocked} onClick={()=>invoke(
           () => profileGame ? updateGameProfile(profileGame, "mode", status.mode) : setMode(status.mode))}>{t("reapplyNativeGyro")}</ButtonItem></PanelSectionRow>}
       {!xbox && <PanelSectionRow>
@@ -330,6 +339,26 @@ function Content() {
         </ButtonItem>
       </PanelSectionRow>}
     </PanelSection>
+    {dsu && <PanelSection>
+      <PanelSectionRow>
+        <ToggleField label={t("gyroDsu")} description={t(dsuDescription)}
+          checked={!dsu.blocked && (dsu.enabled || dsuInstallOffered)} disabled={inputsLocked || dsu.blocked}
+          onChange={enabled => {
+            if (enabled && !dsu.installed) setDsuInstallScope(profileGame);
+            else {
+              setDsuInstallScope(undefined);
+              if (dsu.installed) void invoke(() => setGyroDsu(profileGame, enabled, false));
+            }
+          }}/>
+      </PanelSectionRow>
+      {dsuInstallOffered && <PanelSectionRow>
+        <ButtonItem layout="below" disabled={inputsLocked}
+          onClick={() => void invoke(() => setGyroDsu(profileGame, true, true))}>
+          {t("gyroDsuInstall")}
+        </ButtonItem>
+      </PanelSectionRow>}
+      {dsu?.error && <PanelSectionRow><Field description={t(dsu.error)} focusable={false}/></PanelSectionRow>}
+    </PanelSection>}
     <PanelSection title={t("extraButtons")}>
       <PanelSectionRow>
         <DropdownItem label={t("desktop")} rgOptions={buttonActions}
@@ -359,7 +388,7 @@ function Content() {
     <FanSection t={t}/>
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.8.9</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v0.9.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

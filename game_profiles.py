@@ -1,8 +1,13 @@
 """Validation and storage format for Steam app-specific controller settings."""
 
-MODES = {"native", "left", "right", "both"}
+MODES = {"native", "left", "right"}
 CONTROLLERS = {"", "xbox-elite", "ds5-edge", "deck-uhid"}
 VIBRATION_FIELDS = {"vibrationIntensity": "intensity", "vibrationTouchpad": "touchpad"}
+
+def gyro_mode(value):
+    if value == "both":
+        return "native"
+    return value if isinstance(value, str) and value in MODES else None
 
 
 def vibration_settings(value):
@@ -26,9 +31,10 @@ def app_id(value):
 def profile(value, button_keys):
     if not isinstance(value, dict):
         return None
-    mode, controller, buttons = (value.get(key) for key in ("mode", "controller", "buttons"))
+    mode = gyro_mode(value.get("mode"))
+    controller, buttons = (value.get(key) for key in ("controller", "buttons"))
     enabled = value.get("enabled", True)
-    if not isinstance(mode, str) or mode not in MODES:
+    if mode is None:
         return None
     if not isinstance(controller, str) or controller not in CONTROLLERS:
         return None
@@ -46,6 +52,8 @@ def profile(value, button_keys):
         return None
     if vibration:
         settings["vibration"] = vibration
+    if type(value.get("dsu")) is bool:
+        settings["dsu"] = value["dsu"]
     if not enabled:
         settings["enabled"] = False
     return settings

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MessageKey } from "./i18n";
 
 type Side = "left" | "right";
-export type Mode = "native" | "left" | "right" | "both";
+export type Mode = "native" | "left" | "right";
 type Vector = [number, number, number];
 type Rotation = [number, number, number, number];
 type Sensor = { rate: Vector; attachment: "portable" | "detached" | "unknown" };
@@ -166,7 +166,7 @@ export function GyroTest({ t, mode, closeModal }: Props) {
   const leftDetached = frame?.sensors.left.attachment === "detached";
   const rightDetached = frame?.sensors.right.attachment === "detached";
   const visibleRotation = (side: Side) =>
-    mode === "native" || mode === "both" || mode === side ? rotation.current[side] : neutral;
+    mode === "native" || mode === side ? rotation.current[side] : neutral;
   const bodySide = leftDetached ? "right" : rightDetached || mode === "left" ? "left" : "right";
   const bodyRotation = !frame || (leftDetached && rightDetached)
     ? neutral : visibleRotation(bodySide);

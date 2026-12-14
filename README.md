@@ -14,14 +14,15 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | Feature | What it does |
 | :--- | :--- |
 | **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
-| **[Gyro settings and tester](#controls)** | Choose Default, Right, Left or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
+| **[Gyro settings and tester](#controls)** | Choose Left, Right or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
+| **[DSU Gyro Server](#dsu-gyro-server)** | Share Legion Go 2 motion data with local apps that support DSU/Cemuhook. |
 | **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
 | **[Vibration](#controls)** | Set controller vibration intensity, test it, and switch touchpad haptics independently. |
 | **[FPS mouse mode](#controls)** | Set the right controller’s sensitivity to 500, 800, 1,200 or 1,800 DPI. |
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
 | **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
-| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, button mappings and vibration settings per game. Global settings return when the game closes. |
+| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, DSU toggle, button mappings and vibration settings per game. Global settings return when the game closes. |
 
 ### Steam Input gyro aiming
 
@@ -45,7 +46,7 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
 2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
-3. Open **Legion Go 2 Controller** and select **Default**, **Right**, **Left**, or **Both** in the gyroscope section.
+3. Open **Legion Go 2 Controller** and select **Left**, **Right**, or **Both** in the gyroscope section.
 4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
 
 The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
@@ -55,7 +56,7 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 ## Controls
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
-- **Gyroscope** offers Default, Right, Left and Both. The plugin selects the motion sensors through the Lenovo HID driver, and InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
+- **Gyroscope** offers Left, Right and Both. **Both** restores the original Lenovo driver settings. InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
 - **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
 - **Additional buttons** includes Desktop and Page on the left controller and M1 and M2 on the right. All four can send F1–F12, Insert, End, Esc, Tab, Enter, left/right/middle mouse clicks, or open the Steam on-screen keyboard in-game. Page opens OGUI by default. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
@@ -64,9 +65,22 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 - **Fan control** offers a fixed speed, a shared curve, or separate curves for each firmware power mode.
 - **Duplicate controller filtering** automatically hides the Legion Go 2’s **Generic X-Box pad** entry in Steam. The selected virtual controller remains available.
 
-Choose **Left** or **Right** when aiming with one detached controller. You have more freedom to rotate it in one hand, and moving the other controller won’t affect your aim. When both controllers are attached and move together, **Default** is usually sufficient.
+Choose **Left** or **Right** when aiming with one detached controller. You have more freedom to rotate it in one hand, and moving the other controller won’t affect your aim. Choose **Both** when the controllers are attached and move together.
 
 Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
+
+## DSU Gyro Server
+
+1. Turn on **DSU Gyro Server** in Decky and select **Install DSU server** the first time.
+2. In your game or emulator’s DSU/Cemuhook settings, enter host `127.0.0.1` and UDP port `26760`.
+
+The server reads the right controller’s gyroscope and accelerometer. Selecting **Left** for native gyro turns the DSU switch off and disables it. Switching back to **Right** or **Both** restores the saved DSU setting. Decky displays **Right gyro unavailable** when the enabled server cannot read the right sensor.
+
+The toggle is saved globally or in the active game profile. Closing a game restores the global setting. Uninstalling from Decky stops the server, frees the UDP port and removes the bundled executable. A short deferred cleanup removes the installation marker once Decky has removed the plugin folder.
+
+The server is based on [LegionGoGyroDSU](https://github.com/Sooly890/LegionGoGyroDSU)
+by Sooly. The bundled read-only fork, tested on Legion Go 2 controllers,
+includes its corresponding source and license notices in `vendor/gyro-dsu`.
 
 ## Hide the duplicate Generic X-Box pad
 
@@ -82,7 +96,7 @@ Turning the switch off returns control to the firmware. A temporary task also re
 
 ## Game profiles
 
-Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
+Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro, DSU toggle or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
 
 When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
 

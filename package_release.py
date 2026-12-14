@@ -23,6 +23,7 @@ SOURCES = (
     "fan_control.py",
     "fan_logic.py",
     "game_profiles.py",
+    "gyro_dsu.py",
     "handle_gyro.py",
     "joystick_rgb.py",
     "main.py",
@@ -51,14 +52,19 @@ SOURCES = (
     "src/vibration.tsx",
     "targets.py",
     "tsconfig.json",
+    "vendor/gyro-dsu/LegionGoGyroDSU-Go2",
+    "vendor/gyro-dsu/LICENSE",
+    "vendor/gyro-dsu/LICENSE.Asio",
+    "vendor/gyro-dsu/LICENSE.CRCpp",
+    "vendor/gyro-dsu/source.tar.gz",
     "vibration.py",
 )
 
 
-def add_file(archive, name, data):
+def add_file(archive, name, data, *, executable=False):
     entry = ZipInfo(name)
     entry.create_system = 3
-    entry.external_attr = (stat.S_IFREG | 0o644) << 16
+    entry.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
     archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
 
 
@@ -87,7 +93,8 @@ def package():
     destination.parent.mkdir(exist_ok=True)
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         for name in bundle_files:
-            add_file(archive, f"{PLUGIN_FOLDER}/{name}", (ROOT / name).read_bytes())
+            add_file(archive, f"{PLUGIN_FOLDER}/{name}", (ROOT / name).read_bytes(),
+                     executable=name == "vendor/gyro-dsu/LegionGoGyroDSU-Go2")
         # Rollup embeds @decky/api in dist/index.js. Include its matching npm sources.
         decky_api = ROOT / "node_modules" / "@decky" / "api"
         api_sources = sorted(path for path in (decky_api / "src").rglob("*") if path.is_file())

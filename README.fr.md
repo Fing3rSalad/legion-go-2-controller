@@ -12,14 +12,15 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | Fonction | Ce qu’elle permet |
 | :--- | :--- |
 | **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
-| **[Réglages et test du gyroscope](#installation)** | Choisir Défaut, Droite, Gauche ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
+| **[Réglages et test du gyroscope](#installation)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
 | **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
+| **[Serveur Gyro DSU](#serveur-gyro-dsu)** | Transmettre le gyro de la Legion Go 2 aux jeux et émulateurs compatibles DSU/Cemuhook. |
 | **[Mode souris (FPS)](#mode-souris-fps)** | Régler la sensibilité de la manette droite à 500, 800, 1 200 ou 1 800 DPI. |
 | **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
 | **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
-| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, les boutons et les vibrations par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
+| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, le serveur DSU, les boutons et les vibrations par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 
 ### Visée au gyro dans Steam Input
 
@@ -50,16 +51,16 @@ Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom d
 1. Dans le mode Jeu de Steam, ouvrir Decky Loader.
 2. Dans les paramètres Decky, activer le mode développeur puis ouvrir l'onglet Développeur.
 3. Choisir Install Plugin from ZIP puis sélectionner l'archive entière (ne pas décompresser).
-4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Défaut, Droite, Gauche et Les deux.
-5. Avec une cible Steam Deck ou DualSense Edge, choisir **Tester** dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Défaut** rétablit l’état d’origine des capteurs.
+4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Gauche, Droite et Les deux.
+5. Avec une cible Steam Deck ou DualSense Edge, choisir **Tester** dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Les deux** rétablit l’état d’origine des capteurs.
 
 Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber continue de transmettre le mouvement à la manette virtuelle. Le choix global est réappliqué automatiquement au démarrage et le plugin attend le retour des manettes après une déconnexion.
 
-Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les deux manettes sont attachées et bougent ensemble, **Défaut** suffit généralement.
+Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les deux manettes sont attachées et bougent ensemble, choisis **Les deux**.
 
 ## Profils par jeu
 
-Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
+Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
 
 Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
 
@@ -69,12 +70,24 @@ La section **Vibrations** présente les mêmes commandes pour les réglages glob
 
 ## Boutons supplémentaires
 
-Les menus Desktop et Page sur la manette gauche et M1 et M2 sur la droite proposent les mêmes actions. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou l’ouverture du clavier Steam en jeu. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage, même avec le gyro en mode Défaut. Pour rétablir l’action d’origine d’un bouton, sélectionne **Par défaut**.
+Les menus Desktop et Page sur la manette gauche et M1 et M2 sur la droite proposent les mêmes actions. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou l’ouverture du clavier Steam en jeu. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage. Pour rétablir l’action d’origine d’un bouton, sélectionne **Par défaut**.
 Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
 
 ## Vibrations
 
 Choisis l’intensité des vibrations des manettes dans la section **Vibrations**. **Tester les vibrations** envoie un effet bref si les vibrations sont activées. L’interrupteur **Retour haptique du pavé tactile** agit séparément sur le pavé.
+
+## Serveur Gyro DSU
+
+1. Active **Serveur Gyro DSU** dans Decky puis sélectionne **Installer le serveur DSU** à la première utilisation.
+2. Dans les réglages DSU/Cemuhook du jeu ou de l’émulateur, indique l’adresse `127.0.0.1` et le port UDP `26760`.
+
+Le serveur lit le gyro et l’accéléromètre de la manette droite. Le mode natif **Gauche** éteint et grise l’interrupteur DSU. Repasser sur **Droite** ou **Les deux** reprend le réglage DSU enregistré. Decky affiche **Gyro droit indisponible** si le serveur est activé et que le capteur droit ne répond pas.
+
+L’interrupteur est enregistré dans le profil de jeu actif ou dans les réglages globaux. Fermer le jeu rétablit le réglage global. La désinstallation dans Decky arrête le serveur, libère le port UDP et supprime l’exécutable. Le marqueur d’installation disparaît peu après le retrait du dossier du plugin.
+
+Le serveur est basé sur [LegionGoGyroDSU](https://github.com/Sooly890/LegionGoGyroDSU) de Sooly.
+Les sources du fork en lecture seule et les licences sont incluses dans `vendor/gyro-dsu`.
 
 ## Mode souris (FPS)
 
