@@ -60,6 +60,10 @@ Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber conti
 
 Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les deux manettes sont attachées et bougent ensemble, choisis **Les deux**.
 
+## Menu d’accès rapide
+
+Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu d’accès rapide de Steam. Pour lui donner son propre onglet, installe Quick Tab et épingle **Legion Go 2 Controller** depuis sa liste de plugins installés. [Quick Tab sur GitHub](https://github.com/moi952/decky-quick-tab)
+
 ## Profils par jeu
 
 Le bouton **Modules**, en bas du panneau, permet de masquer et de désactiver chaque fonctionnalité. Les réglages sont conservés pour une réactivation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Après avoir changé **Correction des commandes doublées**, utilise **Relancer Steam** si le bouton apparaît.

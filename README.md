@@ -55,6 +55,10 @@ The plugin follows Steam’s display language. It includes English, French, Germ
 
 If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings.
 
+## Quick Access Menu
+
+By default, open **Legion Go 2 Controller** from the **Decky** tab in Steam’s Quick Access Menu. If you prefer a dedicated tab, install Quick Tab and pin **Legion Go 2 Controller** from its list of installed plugins. [Quick Tab on GitHub](https://github.com/moi952/decky-quick-tab)
+
 ## Controls
 
 Open **Modules** at the bottom of the panel to hide and disable individual features. Your settings are retained for re-enabling a module. Disabling **Per-game profiles** immediately restores the enabled modules’ global settings. Disabling **Fan control** returns control to the firmware. After toggling **Double input fix**, use **Restart Steam** when prompted to apply the change.
