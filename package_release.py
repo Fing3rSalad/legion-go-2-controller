@@ -69,6 +69,11 @@ def add_file(archive, name, data, *, executable=False):
     archive.writestr(entry, data, compress_type=ZIP_DEFLATED)
 
 
+def read_source(path):
+    """Match the LF line endings of text sources stored in Git."""
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def package():
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     bundle_files = SOURCES + ("dist/index.js", "dist/index.js.map")
@@ -86,25 +91,31 @@ def package():
         for name in ("plugin.json", "plugin.gd"):
             archive.writestr(
                 ZipInfo(f"plugins/legion-gyro-ogui/{name}"),
-                (extension_source / name).read_bytes(),
+                read_source(extension_source / name),
                 compress_type=ZIP_DEFLATED,
             )
+
+    # Rollup embeds @decky/api in dist/index.js. Include its matching npm sources.
+    decky_api = ROOT / "node_modules" / "@decky" / "api"
+    api_sources = sorted(path for path in (decky_api / "src").rglob("*") if path.is_file())
+    if not api_sources:
+        raise SystemExit("Matching @decky/api sources are missing. Run npm ci first.")
 
     destination = ROOT / "build" / f"LegionGo2Controller-v{version}.zip"
     destination.parent.mkdir(exist_ok=True)
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
         for name in bundle_files:
-            add_file(archive, f"{PLUGIN_FOLDER}/{name}", (ROOT / name).read_bytes(),
-                     executable=name == "vendor/gyro-dsu/LegionGoGyroDSU-Go2")
-        # Rollup embeds @decky/api in dist/index.js. Include its matching npm sources.
-        decky_api = ROOT / "node_modules" / "@decky" / "api"
-        api_sources = sorted(path for path in (decky_api / "src").rglob("*") if path.is_file())
-        if not api_sources:
-            raise SystemExit("Matching @decky/api sources are missing. Run npm ci first.")
+            path = ROOT / name
+            executable = name == "vendor/gyro-dsu/LegionGoGyroDSU-Go2"
+            if executable or name.endswith(".tar.gz") or name.startswith("dist/"):
+                data = path.read_bytes()
+            else:
+                data = read_source(path)
+            add_file(archive, f"{PLUGIN_FOLDER}/{name}", data, executable=executable)
         for path in [decky_api / "package.json", decky_api / "LICENSE", *api_sources]:
             name = path.relative_to(decky_api).as_posix()
             add_file(archive, f"{PLUGIN_FOLDER}/vendor/decky-api/{name}", path.read_bytes())
-        add_file(archive, f"{PLUGIN_FOLDER}/README.md", (ROOT / "README.md").read_bytes())
+        add_file(archive, f"{PLUGIN_FOLDER}/README.md", read_source(ROOT / "README.md"))
         add_file(archive, f"{PLUGIN_FOLDER}/legion-gyro-ogui.zip", extension.getvalue())
 
     print(destination)

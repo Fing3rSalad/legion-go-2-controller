@@ -52,54 +52,78 @@ function transform([x, y, z, w]: Rotation) {
 }
 
 const modelStyle = `
-  .legion-gyro-model { width: min(86%, 340px); aspect-ratio: 56 / 25; margin: 10px auto 14px;
+  .legion-gyro-model { width: min(84%, 340px); aspect-ratio: 2.12; margin: 10px auto 14px;
     perspective: 700px; }
-  .legion-gyro-view, .legion-gyro-body { display: grid; grid-template-columns: 1fr 5fr 1fr;
+  .legion-gyro-view, .legion-gyro-body { display: grid; grid-template-columns: 15fr 70fr 15fr;
     grid-template-rows: 1fr; height: 100%; transform-style: preserve-3d; }
   .legion-gyro-body { grid-area: 1 / 1 / 2 / 4; }
   .legion-gyro-piece { position: relative; min-width: 0; transform-style: preserve-3d; }
   .legion-gyro-face, .legion-gyro-shell { position: absolute; inset: 0; border-radius: inherit;
-    box-sizing: border-box; border: 1px solid #626b78; }
-  .legion-gyro-face { background: linear-gradient(140deg, #343a44, #161a21 72%); backface-visibility: hidden;
-    transform: translateZ(2px); }
-  .legion-gyro-shell { background: #292f37; }
-  .legion-gyro-shell:last-child { background: linear-gradient(#303641, #1a1e26); }
-  .legion-gyro-screen { grid-area: 1 / 2; border-radius: 5px; }
-  .legion-gyro-screen .legion-gyro-face { border: 0; }
-  .legion-gyro-display { position: absolute; inset: 0; border-radius: inherit;
-    background: linear-gradient(147deg,#142438,#1b4260 45%,#21334b 46%,#101722 95%);
-    box-shadow: inset 0 0 0 4px #080b10, inset 0 0 0 5px #39414d; }
+    box-sizing: border-box; }
+  .legion-gyro-face { background: linear-gradient(140deg, #4a505a, #171b21 80%);
+    backface-visibility: hidden; transform: translateZ(2px); }
+  .legion-gyro-shell { background: #30353d; }
+  .legion-gyro-shell:last-child { background: linear-gradient(#373d47, #1d222a); }
+  .legion-gyro-screen { grid-area: 1 / 2; margin-block: 1.6% 0.6%; border-radius: 3px; }
+  .legion-gyro-screen .legion-gyro-face { display: grid; place-items: center;
+    background: #080b10; box-shadow: inset 0 0 0 1px #505864, inset 0 0 0 2px #20252c; }
+  .legion-gyro-display { width: 92%; aspect-ratio: 16 / 10; border-radius: 2px;
+    background: radial-gradient(ellipse at 68% 28%, #264054, transparent 70%),
+      linear-gradient(144deg, #142236, #0d131c 76%);
+    box-shadow: 0 0 0 1px #282f38; }
   .legion-gyro-vent { position: absolute; top: 16%; left: 16%; width: 68%; height: 16%; border-radius: 3px;
     background: repeating-linear-gradient(90deg, #13171d 0 3px, #3b434e 3px 5px); }
-  .legion-gyro-kickstand { position: absolute; inset: 54% 3% 4%; border: 1px solid #4d5560; border-radius: 4px;
+  .legion-gyro-kickstand { position: absolute; inset: 54% 3% 4%; border: 1px solid #4d5560; border-radius: 3px;
     background: #252a32; }
-  .legion-gyro-grip.left { grid-area: 1 / 1; border-radius: 30% 5% 7% 36% / 15% 4% 5% 19%; }
-  .legion-gyro-grip.right { grid-area: 1 / 3; border-radius: 5% 30% 36% 7% / 4% 15% 19% 5%; }
-  .legion-gyro-grip.detached.left { left: -9px; }
-  .legion-gyro-grip.detached.right { left: 9px; }
-  .legion-gyro-stick { position: absolute; left: 50%; width: 35%; aspect-ratio: 1; border: 2px solid #53baf5;
-    border-radius: 50%; background: radial-gradient(circle,#3c4552 38%,#101317 77%);
-    transform: translateX(-50%); box-shadow: 0 2px 3px #07080c; }
-  .legion-gyro-grip.left .legion-gyro-stick { top: 23%; }
-  .legion-gyro-grip.right .legion-gyro-stick { top: 47%; }
-  .legion-gyro-shortcuts, .legion-gyro-extra { position: absolute; width: 24%; left: 38%; top: 8%;
-    display: flex; flex-direction: column; gap: 3px; }
-  .legion-gyro-extra { top: 76%; }
-  .legion-gyro-shortcuts i, .legion-gyro-extra i { height: 3px; border-radius: 3px;
-    background: #13171e; border: 1px solid #59616c; }
-  .legion-gyro-dpad { position: absolute; width: 40%; aspect-ratio: 1; left: 30%; top: 49%;
-    background: linear-gradient(#474e59,#1a1e24); clip-path: polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,
+  .legion-gyro-grip.left { grid-area: 1 / 1; margin-right: 1px;
+    --grip-outline: polygon(100% 1%, 95% 0, 76% 1%, 47% 4%, 25% 8%, 12% 13%, 4% 19%, 0 25%,
+      0 66%, 3% 76%, 11% 85%, 22% 91%, 33% 94%, 100% 100%); }
+  .legion-gyro-grip.right { grid-area: 1 / 3; margin-left: 1px;
+    --grip-outline: polygon(0 1%, 5% 0, 24% 1%, 53% 4%, 75% 8%, 88% 13%, 96% 19%, 100% 25%,
+      100% 66%, 97% 76%, 89% 85%, 78% 91%, 67% 94%, 0 100%); }
+  .legion-gyro-grip .legion-gyro-face, .legion-gyro-grip .legion-gyro-shell { clip-path: var(--grip-outline); }
+  .legion-gyro-grip .legion-gyro-face { background: linear-gradient(to right, #525863, #353b44 14%,
+    #262b32 35%, #191d23 88%, #414650 100%); }
+  .legion-gyro-grip.right .legion-gyro-face { background: linear-gradient(to left, #525863, #353b44 14%,
+    #262b32 35%, #191d23 88%, #414650 100%); }
+  .legion-gyro-grip.detached.left { left: -24%; }
+  .legion-gyro-grip.detached.right { left: 24%; }
+  .legion-gyro-stick { position: absolute; width: 55%; aspect-ratio: 1;
+    border-radius: 50%; background: conic-gradient(from 25deg, #b680ff, #ce83ed, #65bff2, #6cd9ec, #b680ff);
+    box-shadow: 0 0 0 1px #11141a, 0 2px 3px #101217; }
+  .legion-gyro-stick::after { content: ""; position: absolute; inset: 12%; border-radius: 50%;
+    background: radial-gradient(circle, #31353b 43%, #4b5057 60%, #11141a 77%);
+    box-shadow: 0 0 0 1px #15181e; }
+  .legion-gyro-grip.left .legion-gyro-stick { top: 15%; left: 13%; }
+  .legion-gyro-grip.right .legion-gyro-stick { top: 36.5%; left: 10%; }
+  .legion-gyro-shortcuts, .legion-gyro-extra { position: absolute; width: 20%;
+    display: flex; flex-direction: column; gap: 5px; }
+  .legion-gyro-shortcuts { top: 9%; right: 7%; }
+  .legion-gyro-grip.right .legion-gyro-shortcuts { left: 7%; right: auto; }
+  .legion-gyro-extra { top: 62%; left: 55%; gap: 8px; }
+  .legion-gyro-shortcuts i, .legion-gyro-extra i { height: 3px; border-radius: 2px;
+    background: #13171e; box-shadow: inset 0 1px #717781, 0 1px #111318; }
+  .legion-gyro-shortcuts i { transform: rotate(38deg); }
+  .legion-gyro-grip.right .legion-gyro-shortcuts i { transform: rotate(-38deg); }
+  .legion-gyro-dpad { position: absolute; width: 60%; aspect-ratio: 1; left: 30%; top: 36%;
+    border-radius: 50%; background: #171a20; box-shadow: inset 0 0 0 1px #6b7179, 0 1px 2px #12151a; }
+  .legion-gyro-dpad::after { content: ""; position: absolute; inset: 9%;
+    background: linear-gradient(#4b5059,#252a32); clip-path: polygon(33% 0,67% 0,67% 33%,100% 33%,100% 67%,
       67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%); }
-  .legion-gyro-abxy { position: absolute; width: 54%; aspect-ratio: 1; top: 20%; left: 23%;
-    display: grid; grid-template: repeat(3,1fr) / repeat(3,1fr); }
-  .legion-gyro-abxy span { background: #14181e; border: 1px solid #67707d; border-radius: 50%;
-    display: grid; place-items: center; color: #e4e6ed; font-size: 6px; line-height: 1; }
+  .legion-gyro-abxy { position: absolute; width: 58%; aspect-ratio: 1; top: 14%; right: 7%;
+    display: grid; grid-template: repeat(3,1fr) / repeat(3,1fr); gap: 1px; }
+  .legion-gyro-abxy span { background: #14181e; border-radius: 50%; box-shadow: inset 0 1px #757b84, 0 1px #101319;
+    display: grid; place-items: center; color: #e4e6ed; font-size: 5px; line-height: 1; }
   .legion-gyro-abxy span:nth-child(1) { grid-area: 1 / 2; }
   .legion-gyro-abxy span:nth-child(2) { grid-area: 2 / 1; }
   .legion-gyro-abxy span:nth-child(3) { grid-area: 2 / 3; }
   .legion-gyro-abxy span:nth-child(4) { grid-area: 3 / 2; }
-  .legion-gyro-touchpad { position: absolute; inset: 70% 22% 10%; background: #171b22;
-    border: 1px solid #535d6a; border-radius: 4px; }
+  .legion-gyro-touchpad { position: absolute; width: 55%; aspect-ratio: 1; left: 8%; top: 56%;
+    box-sizing: border-box; background: #22262d; border: 1px solid #545b66; border-radius: 3px; }
+  .legion-gyro-side-buttons { position: absolute; top: 27%; right: 0; width: 8%;
+    height: 34%; display: grid; gap: 3px; }
+  .legion-gyro-side-buttons i { border-radius: 3px 0 0 3px; background: #353a42;
+    box-shadow: inset 1px 0 #737a83; }
 `;
 
 function Shell({ depth, screen = false }: { depth: number; screen?: boolean }) {
@@ -122,6 +146,7 @@ function Grip({ side, rotation }: { side: Side; rotation?: Rotation }) {
       </> : <>
         <div className="legion-gyro-abxy"><span>Y</span><span>X</span><span>B</span><span>A</span></div>
         <div className="legion-gyro-touchpad"/>
+        <div className="legion-gyro-side-buttons"><i/><i/></div>
       </>}
     </div>
     <Shell depth={12}/>
@@ -129,12 +154,15 @@ function Grip({ side, rotation }: { side: Side; rotation?: Rotation }) {
 }
 
 export function GyroTest({ t, mode, closeModal }: Props) {
-  const [frame, setFrame] = useState<Frame | null>(null);
+  const [{ frame, receiving }, setPreview] = useState<{ frame: Frame | null; receiving: boolean }>({
+    frame: null, receiving: false,
+  });
   const rotation = useRef<Record<Side, Rotation>>({ left: neutral, right: neutral });
   const moving = useRef<Record<Side, [boolean, boolean, boolean]>>({
     left: [false, false, false], right: [false, false, false],
   });
   const last = useRef<Frame | null>(null);
+  const continuous = useRef(false);
 
   useEffect(() => {
     let open = true;
@@ -148,15 +176,20 @@ export function GyroTest({ t, mode, closeModal }: Props) {
           if (sample.sensors[side].attachment !== previous.sensors[side].attachment) {
             rotation.current[side] = neutral;
             moving.current[side].fill(false);
-          } else {
+          } else if (continuous.current) {
             const rate = previewRate(sample.sensors[side].rate, moving.current[side]);
             rotation.current[side] = integrate(rotation.current[side], rate, sample.time - previous.time);
           }
         }
       }
-      if (!sample) for (const side of sides) moving.current[side].fill(false);
-      last.current = sample;
-      setFrame(sample);
+      if (sample) {
+        last.current = sample;
+        setPreview({ frame: sample, receiving: true });
+      } else {
+        for (const side of sides) moving.current[side].fill(false);
+        setPreview(preview => preview.receiving ? { ...preview, receiving: false } : preview);
+      }
+      continuous.current = sample !== null;
       timer = setTimeout(poll, sample ? 50 : 250);
     };
     void poll();
@@ -189,12 +222,12 @@ export function GyroTest({ t, mode, closeModal }: Props) {
         {rightDetached && <Grip side="right" rotation={visibleRotation("right")}/>}
       </div>
     </div>
-    <p style={{ margin: "0 0 12px", fontSize: 13 }}>{t(frame ? "gyroTestHint" : "gyroTestWaiting")}</p>
-    <ButtonItem layout="below" disabled={!frame} onClick={() => {
+    <p style={{ margin: "0 0 12px", fontSize: 13 }}>{t(receiving ? "gyroTestHint" : "gyroTestWaiting")}</p>
+    <ButtonItem layout="below" onClick={() => {
       rotation.current = { left: neutral, right: neutral };
       for (const side of sides) moving.current[side].fill(false);
-      last.current = null;
-      if (frame) setFrame({ ...frame });
+      continuous.current = false;
+      setPreview(preview => ({ ...preview }));
     }}>{t("gyroTestRecenter")}</ButtonItem>
   </ModalRoot>;
 }

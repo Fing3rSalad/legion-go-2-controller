@@ -604,7 +604,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
         }}>{t("modules")}</ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.0</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.1</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
