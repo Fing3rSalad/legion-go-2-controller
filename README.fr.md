@@ -21,6 +21,8 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
 | **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, le serveur DSU, les boutons et les vibrations par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
+| **[Batterie des contrôleurs](#batterie-des-contrôleurs)** | Voir le niveau de charge de chaque manette détachée à l’ouverture du panneau. |
+| **[Journal de diagnostic](#journal-de-diagnostic)** | Enregistrer un rapport directement dans Téléchargements depuis Modules. |
 
 ### Visée au gyro dans Steam Input
 
@@ -69,6 +71,14 @@ Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et
 La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux modifiés dans Decky sont réappliqués au démarrage.
 
 À la fermeture du jeu, les manettes peuvent vibrer brièvement lorsque le plugin rétablit les réglages globaux de vibration s’ils diffèrent de ceux du profil du jeu.
+
+## Batterie des contrôleurs
+
+En haut du panneau, **Batterie des contrôleurs** affiche un dessin et le niveau de charge de chaque manette détachée et allumée. Le plugin lit les niveaux à l’ouverture du panneau.
+
+## Journal de diagnostic
+
+En bas de **Modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
 
 ## Boutons supplémentaires
 

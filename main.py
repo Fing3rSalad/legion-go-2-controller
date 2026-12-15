@@ -1,9 +1,12 @@
 """Decky backend for native gyro filtering and Legion Go 2 settings."""
 import asyncio
 from contextlib import closing
+from datetime import datetime
 from functools import partial
 import json
 import os
+import platform
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -32,6 +35,7 @@ native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
 steam_controller_filter = _load_sibling("steam_controller_filter")
 power_button = _load_sibling("power_button")
+diagnostics = _load_sibling("diagnostics")
 
 MODES = game_profiles.MODES
 MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles")
@@ -41,6 +45,11 @@ class Plugin:
         self.dir = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.pref = self.dir / "gyro-selector.json"
+        self.diagnostic_logger = getattr(decky.logger, "logger", decky.logger)
+        if hasattr(self, "diagnostic_messages"):
+            self.diagnostic_logger.removeHandler(self.diagnostic_messages)
+        self.diagnostic_messages = diagnostics.RecentMessages()
+        self.diagnostic_logger.addHandler(self.diagnostic_messages)
         self.relay_module = None
         self.gyro_reader = None
         self.gyro_test_lock = asyncio.Lock()
@@ -551,6 +560,111 @@ class Plugin:
                     await self._refresh_ogui()
         return self._result()
 
+    def _collect_diagnostic(self):
+        version = json.loads(Path(__file__).with_name("package.json").read_text(encoding="utf-8"))["version"]
+        try:
+            target, _ = self._read_target()
+            controller = targets.TARGET_NAMES.get(target, "other")
+            controller = f"{controller} ({target})" if target in targets.TARGET_NAMES else controller
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, IndexError):
+            controller = "unavailable"
+        try:
+            switches = handle_gyro.handle_switches(handle_gyro.DRIVER)
+        except (OSError, RuntimeError):
+            switches = {}
+        sensors = {side: diagnostics.imu_state(handle_gyro.read_switch, switches[side])
+                   if side in switches else "unavailable" for side in handle_gyro.SIDES}
+        dsu = self.dsu.status()
+        profile = self._active_profile()
+        dsu_requested = profile.get("dsu", self.global_dsu) if profile is not None else self.global_dsu
+        if dsu["running"]:
+            dsu_state = "running, right gyro " + ("available" if dsu["rightAvailable"] else "unavailable")
+        elif not self.dsu_supported or not self.modules["dsu"]:
+            dsu_state = "unsupported" if not self.dsu_supported else "module disabled"
+        elif not dsu["installed"]:
+            dsu_state = "not installed"
+        elif dsu_requested and self._dsu_blocked():
+            dsu_state = "paused while native left gyro is selected"
+        else:
+            dsu_state = dsu["error"] or ("waiting to start" if self.dsu_enabled else "off")
+        filter_state = "unsupported"
+        if self.steam_filter is not None:
+            try:
+                _, ids = steam_controller_filter.read_entry(self.steam_filter.config.read_bytes())
+                identifiers = {value.lower() for value in ids}
+                filter_state = ", ".join(f"{value} {'present' if value in identifiers else 'absent'}"
+                                         for value in steam_controller_filter.CONTROLLERS)
+            except (OSError, ValueError):
+                filter_state = "unverified"
+            filter_state = ("enabled" if self.modules["filter"] else "disabled") + f" · {filter_state}"
+        def read_optional(read):
+            try:
+                return read()
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+                return None
+
+        model = Path("/sys/class/dmi/id")
+        status = {
+            "captured_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "os": next((line.split("=", 1)[1].strip('"') for line in
+                        (diagnostics.read_hardware("/etc/os-release") or "").splitlines()
+                        if line.startswith("PRETTY_NAME=")), None),
+            "hardware": {name: diagnostics.read_hardware(model / name)
+                         for name in ("product_name", "product_version", "bios_version")},
+            "controller_firmware": {side: diagnostics.read_hardware(Path(switches[side]).with_name("firmware_version"))
+                                    for side in switches},
+            "packages": diagnostics.component_versions(),
+            "modules": self.modules.copy(),
+            "profiles": {"current_app_id": self.game_id, "active": self.profile_active,
+                         "multiple_games": self.game_ambiguous, "status": self.profile_message,
+                         "saved_count": len(self.profiles)},
+            "ogui": {key: self.ogui.get(key) for key in ("state", "preferred", "temporary", "version")},
+            "gyro": {"active_mode": self.mode, "global_mode": self.global_mode, "status": self.status,
+                     "message": self.message, "needs_restore": (self.dir / handle_gyro.RECOVERY_NAME).exists()},
+            "controller_batteries": read_optional(
+                lambda: self._relay_api().read_controller_batteries(targets.composite_name())),
+            "dsu": {**dsu, "requested": dsu_requested, "enabled": self.dsu_enabled, "port": self.dsu.address[1]},
+            "buttons": {"mappings": self.buttons.copy(), "active": self.buttons_active, "message": self.button_message},
+            "steam_filter": {"schedule_failed": self.filter_schedule_failed, "state": self._filter_status()},
+            "fan": self.fan.status(),
+            "vibration": {"hardware": read_optional(self.vibration.status), "global": self.global_vibration,
+                          "profile_error": self.vibration_profile_failed},
+            "fps_mouse": read_optional(self.fps_dpi.update),
+            "rgb_driver": read_optional(self.rgb.status),
+        }
+        messages = self.diagnostic_messages.snapshot(
+            getattr(decky, "DECKY_USER_HOME", ""), getattr(decky, "DECKY_USER", ""))
+        return "\n".join((
+            f"Legion Go 2 Controller {version} · Linux {platform.release()}",
+            f"Virtual controller (InputPlumber): {controller}",
+            f"Gyro switches: left {sensors['left']}, right {sensors['right']}",
+            f"DSU: {dsu_state}",
+            f"Steam filter (on disk): {filter_state}",
+            f"Fan control: {self.fan.diagnostic_control()}",
+            "",
+            "Detailed state",
+            json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True),
+            "",
+            "Recent plugin messages (current session, up to 150)",
+            *messages,
+            "",
+        ))
+
+    async def save_diagnostic(self):
+        report = await asyncio.to_thread(self._collect_diagnostic)
+        code, output, _ = await ogui_bridge.run_in_session(
+            getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME,
+            "/usr/bin/python3", "-I", str(Path(diagnostics.__file__)), input_data=report.encode("utf-8"),
+        )
+        if code:
+            raise RuntimeError("Could not save diagnostic report")
+        return output.decode("utf-8").strip()
+
+    async def get_controller_batteries(self):
+        if self.closing or not self.has_root:
+            return {}
+        return await asyncio.to_thread(self._relay_api().read_controller_batteries, targets.composite_name())
+
     async def get_gyro_test(self):
         if self.closing:
             return None
@@ -915,6 +1029,8 @@ class Plugin:
 
     async def _unload(self):
         self.closing = True
+        if hasattr(self, "diagnostic_messages"):
+            self.diagnostic_logger.removeHandler(self.diagnostic_messages)
         if hasattr(self, "dsu"):
             self.dsu.retiring = True
         if hasattr(self, "vibration"):

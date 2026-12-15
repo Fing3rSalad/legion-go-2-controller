@@ -20,6 +20,7 @@ SOURCES = (
     "LICENSE.LEGIONGO2COMPANION",
     "LICENSE.VIBRATION-MIT",
     "button_keys.py",
+    "diagnostics.py",
     "fan_control.py",
     "fan_logic.py",
     "game_profiles.py",

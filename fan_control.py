@@ -129,6 +129,22 @@ class FanControl:
         with self.lock:
             return self._snapshot()
 
+    def diagnostic_control(self):
+        with self.lock:
+            if not self.model_supported:
+                return "unsupported"
+            if not self.available:
+                return "unavailable"
+            if self.handoff_pending:
+                return "firmware handoff pending"
+            if self.conflict:
+                return "another fan controller"
+            if self.override:
+                return f"plugin ({self.target} RPM target)" if self.target is not None else "plugin (target unverified)"
+            if self.fault or self.ownership.is_file():
+                return "unverified after a fan control error"
+            return "plugin override inactive (firmware expected)"
+
     @property
     def handoff_pending(self):
         return not self.module_enabled and (self.override or self.ownership.is_file())

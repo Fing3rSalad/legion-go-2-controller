@@ -33,6 +33,10 @@ const setButton = callable<[Button,string],PluginStatus>("set_button");
 const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const setGyroDsu = callable<[string | null, boolean, boolean],PluginStatus>("set_gyro_dsu");
+const controllerSides = ["left", "right"] as const;
+type ControllerBatteries = Partial<Record<typeof controllerSides[number], number>>;
+const getControllerBatteries = callable<[], ControllerBatteries>("get_controller_batteries");
+const saveDiagnostic = callable<[], string>("save_diagnostic");
 const moduleLabels = {
   controller: "virtualController", gyro: "moduleGyro", dsu: "gyroDsu", buttons: "extraButtons",
   vibration: "vibration", fps: "fpsMouse", rgb: "moduleRgb", fan: "fanControl",
@@ -70,19 +74,20 @@ const modes: {label: MessageKey; data: Mode}[] = [
 const functionKeys = Array.from({length:12}, (_value,index) => ({label:`F${index+1}`, data:`F${index+1}`}));
 
 function LegionGoIcon() {
-  return <svg viewBox="0 0 32 24" width="28" height="22" fill="none" stroke="currentColor"
-    strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M7.5 5.2h17c3.4 0 5.7 2.2 5.7 5.4v4.2c0 2.5-1.6 4-4.1 4h-1.6l-1.3-.7H8.8l-1.3.7H5.9c-2.5 0-4.1-1.5-4.1-4v-4.2c0-3.2 2.3-5.4 5.7-5.4Z"/>
-    <rect x="7.5" y="5.2" width="17" height="12.9" rx="1"/>
-    <circle cx="4.7" cy="10" r="1.1"/>
-    <path d="M3.55 14.55h2.3m-1.15-1.15v2.3"/>
-    <circle cx="27.35" cy="13.35" r="1.05"/>
-    <path d="M26.55 16.2h1.6" strokeWidth="1.1"/>
+  return <svg viewBox="0 0 40 22" width="30" height="22" fill="none" stroke="currentColor"
+    strokeWidth="1.18" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 2.3 3.6 3.55C1.9 4.2 1 5.6 1 7.4v6.15c0 2.55.8 4 2.3 4.9L7 20h26l3.7-1.55c1.5-.9 2.3-2.35 2.3-4.9V7.4c0-1.8-.9-3.2-2.6-3.85L33 2.3Z"/>
+    <path d="M7 2.3V20m26-17.7V20"/>
+    <rect x="8.7" y="4.1" width="22.6" height="14.125" rx=".8" strokeWidth=".95"/>
+    <circle cx="3.95" cy="8" r="1.4" strokeWidth="1"/>
+    <path d="M2.95 12.35h2.6m-1.3-1.3v2.6M4 16h1.35M4 17.7h1.35" strokeWidth="1"/>
+    <circle cx="35.85" cy="11.55" r="1.4" strokeWidth="1"/>
+    <rect x="34.4" y="14.55" width="2.9" height="3.05" rx=".55" strokeWidth=".95"/>
     <g fill="currentColor" stroke="none">
-      <circle cx="27.35" cy="8.15" r=".48"/>
-      <circle cx="28.35" cy="9.15" r=".48"/>
-      <circle cx="27.35" cy="10.15" r=".48"/>
-      <circle cx="26.35" cy="9.15" r=".48"/>
+      <circle cx="36" cy="5.25" r=".63"/>
+      <circle cx="37.25" cy="6.55" r=".63"/>
+      <circle cx="36" cy="7.85" r=".63"/>
+      <circle cx="34.75" cy="6.55" r=".63"/>
     </g>
   </svg>;
 }
@@ -151,6 +156,19 @@ function Modules({initial, onStatus, closeModal}: {
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const busy = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
+  const [savedLog, setSavedLog] = useState("");
+  const exportLog = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setExporting(true);
+    setExportFailed(false);
+    setSavedLog("");
+    try {setSavedLog(await saveDiagnostic());}
+    catch {setExportFailed(true);}
+    finally {busy.current = false; setExporting(false);}
+  };
   useEffect(() => {
     if (pending || !status.fanHandoffPending) return;
     let active = true;
@@ -191,17 +209,126 @@ function Modules({initial, onStatus, closeModal}: {
           return <PanelSectionRow key={name}>
             <ToggleField label={t(moduleLabels[name])} checked={supported && status.modules[name]}
               description={description ? t(description) : undefined}
-              disabled={pending || !supported} onChange={enabled => void change(name, enabled)}/>
+            disabled={pending || exporting || !supported} onChange={enabled => void change(name, enabled)}/>
           </PanelSectionRow>;
         })}
         {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={pending || exporting} onClick={() => void exportLog()}>
+            {t(exporting ? "diagnosticSaving" : "diagnosticSave")}
+          </ButtonItem>
+        </PanelSectionRow>
+        {(savedLog || exportFailed) && <PanelSectionRow>
+          <Field description={<span role="status">{exportFailed ? t("diagnosticSaveFailed")
+            : `${t("diagnosticSaved")} · ${savedLog}`}</span>} focusable={false}/>
+        </PanelSectionRow>}
       </PanelSection>
     </div>
   </ModalRoot>;
 }
 
+function usePanelVisibility(panel: React.RefObject<HTMLDivElement | null>) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const element = panel.current;
+    const doc = element?.ownerDocument;
+    const view = doc?.defaultView;
+    if (!element || !doc || !view) return;
+
+    let intersects = false;
+    const update = () => {
+      const style = view.getComputedStyle(element);
+      setVisible(intersects && !doc.hidden && style.visibility === "visible"
+        && !element.closest('[hidden], [aria-hidden="true"]'));
+    };
+    // Observe the whole pane so scrolling past the indicator does not count
+    // as closing it. Quick tabs can keep inactive panes mounted.
+    const intersection = new IntersectionObserver(([entry]) => {
+      intersects = !!entry?.isIntersecting
+        && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
+      update();
+    });
+    const attributes = new MutationObserver(update);
+    for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+      attributes.observe(ancestor, {attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden"]});
+    }
+    doc.addEventListener("visibilitychange", update);
+    intersection.observe(element);
+    return () => {
+      intersection.disconnect();
+      attributes.disconnect();
+      doc.removeEventListener("visibilitychange", update);
+    };
+  }, [panel]);
+  return visible;
+}
+
+function DetachedControllerIcon({side}: {side: typeof controllerSides[number]}) {
+  return <svg viewBox="0 0 24 58" width="23" height="55" fill="none" stroke="currentColor"
+    strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {side === "left" ? <>
+      <path d="M21.5 2 10 5C4 7 2 10 2 16v21c0 8 2 13 6 16l13.5 3Z"/>
+      <circle cx="10" cy="15.5" r="4.25"/>
+      <path d="m16 8 2.8 2.8M16 12l2.8 2.8M12 23v10m-5-5h10M11 39h4.5M11 44h4.5"/>
+    </> : <>
+      <path d="M2.5 2 14 5c6 2 8 5 8 11v21c0 8-2 13-6 16L2.5 56Z"/>
+      <path d="m5 10 2.8-2.8M5 14l2.8-2.8"/>
+      <g fill="currentColor" stroke="none">
+        <circle cx="13.5" cy="12" r="1.25"/>
+        <circle cx="17.5" cy="16" r="1.25"/>
+        <circle cx="13.5" cy="20" r="1.25"/>
+        <circle cx="9.5" cy="16" r="1.25"/>
+      </g>
+      <circle cx="11" cy="27.5" r="4.25"/>
+      <rect x="6" y="35" width="10" height="10" rx="1.6"/>
+      <path d="M23 18v6m0 4v6"/>
+    </>}
+  </svg>;
+}
+
+function ControllerBatteryRow({t, locale, visible}: {
+  t: (key: MessageKey) => string; locale: string; visible: boolean;
+}) {
+  const [batteries, setBatteries] = useState<ControllerBatteries>({});
+  useEffect(() => {
+    setBatteries({});
+    if (!visible) return;
+    let active = true;
+    void getControllerBatteries().then(snapshot => {
+      if (active) setBatteries(snapshot);
+    }).catch(() => undefined);
+    return () => {active = false;};
+  }, [visible]);
+
+  const percent = new Intl.NumberFormat(locale, {style: "percent"});
+  if (!visible || !Object.keys(batteries).length) return null;
+  return <div onFocus={event => event.currentTarget.scrollIntoView({block: "nearest", inline: "nearest"})}>
+    <PanelSection title={t("controllerBattery")}>
+      <PanelSectionRow>
+        <Field focusable highlightOnFocus childrenLayout="below" childrenContainerWidth="max">
+          <div style={{display: "flex", justifyContent: "space-evenly", gap: 12}}>
+            {controllerSides.map(side => {
+              const level = batteries[side];
+              return level === undefined ? null : <div key={side}
+                style={{display: "flex", alignItems: "center", gap: 9}}>
+                <DetachedControllerIcon side={side}/>
+                <div>
+                  <div style={{fontSize: "0.85em"}}>{t(side)}</div>
+                  <strong>{percent.format(level / 100)}</strong>
+                </div>
+              </div>;
+            })}
+          </div>
+        </Field>
+      </PanelSectionRow>
+    </PanelSection>
+  </div>;
+}
+
 function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void}) {
-  const { t, statusText } = useTranslation();
+  const { t, statusText, locale } = useTranslation();
+  const panel = useRef<HTMLDivElement>(null);
+  const panelVisible = usePanelVisibility(panel);
   const [status,setStatus] = useState<PluginStatus>();
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState<"read" | "action">();
@@ -333,7 +460,8 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
   </PanelSectionRow>;
   const restartMessage = status?.oguiMessage &&
     <PanelSectionRow><div>{statusText(status.oguiMessage)}</div></PanelSectionRow>;
-  return <div style={{paddingTop:12}}>
+  return <div ref={panel} style={{paddingTop:12}}>
+    <ControllerBatteryRow t={t} locale={locale} visible={panelVisible}/>
     {filterPending && <PanelSection>
       {restartSteamButton}
       {restartMessage}
@@ -476,7 +604,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
         }}>{t("modules")}</ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.0.0</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

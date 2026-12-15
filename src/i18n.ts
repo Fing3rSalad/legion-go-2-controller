@@ -19,6 +19,7 @@ const catalog = {
   buttonDefault: ["Default", "Par défaut", "Standard", "Predeterminado"],
   right: ["Right", "Droite", "Rechts", "Derecho"],
   left: ["Left", "Gauche", "Links", "Izquierdo"],
+  controllerBattery: ["Controller batteries", "Batterie des contrôleurs", "Controller-Akkus", "Batería de los mandos"],
   both: ["Both", "Les deux", "Beide", "Ambos"],
   insert: ["Insert", "Inser", "Einfg", "Insertar"],
   end: ["End", "Fin (End)", "Ende", "Fin"],
@@ -92,6 +93,10 @@ const catalog = {
   vibration: ["Vibration", "Vibrations", "Vibration", "Vibración"],
   modules: ["Modules", "Modules", "Module", "Módulos"],
   modulesSelection: ["Module selection", "Sélection des modules", "Modulauswahl", "Selección de módulos"],
+  diagnosticSave: ["Save log to Downloads", "Placer un fichier de log dans Téléchargements", "Protokoll in Downloads speichern", "Guardar registro en Descargas"],
+  diagnosticSaving: ["Saving log…", "Enregistrement du log…", "Protokoll wird gespeichert…", "Guardando el registro…"],
+  diagnosticSaved: ["Saved to Downloads", "Enregistré dans Téléchargements", "In Downloads gespeichert", "Guardado en Descargas"],
+  diagnosticSaveFailed: ["Could not save the report.", "Impossible d’enregistrer le rapport.", "Bericht konnte nicht gespeichert werden.", "No se pudo guardar el informe."],
   modulesHelp: [
     "Turning some modules off or back on may require restarting Steam. Global hardware settings such as vibration intensity and DPI retain the last value applied in the plugin.",
     "Désactiver ou réactiver certains modules peut nécessiter de relancer Steam. Les réglages matériels globaux, comme l’intensité des vibrations et le DPI, gardent la dernière valeur appliquée dans le plugin.",
@@ -391,5 +396,5 @@ export function useTranslation() {
     if (!key) return "";
     return t(Object.prototype.hasOwnProperty.call(catalog, key) ? key as MessageKey : "requestFailed");
   };
-  return { t, statusText };
+  return { t, statusText, locale };
 }

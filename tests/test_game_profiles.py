@@ -55,10 +55,41 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(backend.os, "geteuid", return_value=0, create=True):
             await p._main()
         self.addAsyncCleanup(self.stop_background_task)
+        self.addCleanup(lambda: p.diagnostic_logger.removeHandler(p.diagnostic_messages))
 
     async def stop_background_task(self):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
+
+    async def test_diagnostic_reports_live_target_and_individual_sensor_states(self):
+        plugin = self.plugin
+        plugin.target = "xbox-elite"
+        plugin._read_target = Mock(return_value=("ds5-edge", "DualSense Edge"))
+        plugin.relay_module = SimpleNamespace(read_controller_batteries=lambda _: {"right": 99})
+        plugin.fan.diagnostic_control = Mock(return_value="plugin (1800 RPM target)")
+        plugin.steam_filter = self.backend.steam_controller_filter.SteamFilter(self.settings)
+        config = plugin.steam_filter.config
+        config.parent.mkdir(parents=True)
+        config.write_bytes(b'\t"controller_blacklist"\t"17ef/61eb,other-entry"\n')
+        with patch.object(self.backend.handle_gyro, "handle_switches", return_value={"left": "l", "right": "r"}), \
+                patch.object(self.backend.handle_gyro, "read_switch", side_effect=[True, OSError("offline")]):
+            report = await asyncio.to_thread(plugin._collect_diagnostic)
+        self.assertIn("DualSense Edge (ds5-edge)", report)
+        self.assertIn("left enabled, right unavailable", report)
+        self.assertIn("17ef/61eb present, 17ef/61ed absent", report)
+        self.assertIn("plugin (1800 RPM target)", report)
+        self.assertNotIn("other-entry", report)
+        self.assertNotIn(str(self.settings), report)
+
+    async def test_export_collects_a_fresh_report_and_saves_as_session_user(self):
+        plugin = self.plugin
+        plugin._collect_diagnostic = Mock(return_value="New report\n")
+        with patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
+                patch.object(self.backend.ogui_bridge, "run_in_session",
+                             AsyncMock(return_value=(0, b"report.txt\n", b""))) as run:
+            self.assertEqual(await plugin.save_diagnostic(), "report.txt")
+        plugin._collect_diagnostic.assert_called_once_with()
+        self.assertEqual(run.await_args.kwargs["input_data"], b"New report\n")
 
     async def test_keyboard_requests_do_not_block_the_reader_or_queue(self):
         p = self.plugin

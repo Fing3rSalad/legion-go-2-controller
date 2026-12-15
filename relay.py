@@ -153,8 +153,12 @@ def orient(gyro, profile, roll_mix=1.0):
         return x, y, 0.0
     return gyro
 
+def is_motion_report(packet):
+    return len(packet) in (60, 64) and packet[:3] == b"\x04\x3c\x74"
+
+
 def decode(packet):
-    if len(packet) not in (60, 64) or packet[:3] != b"\x04\x3c\x74":
+    if not is_motion_report(packet):
         return None
     result = {side: tuple(tuple(struct.unpack_from(">h", packet, off)[0]
                                 for off in group) for group in offsets)
@@ -162,7 +166,7 @@ def decode(packet):
     result["attachment"] = {side: attachment(packet, side) for side in SIDES}
     return result
 
-def read_latest(fd, wait=0.1):
+def read_latest(fd, wait=0.1, *, decoder=decode):
     if not select.select([fd], [], [], wait)[0]:
         return None
     last = None
@@ -173,10 +177,36 @@ def read_latest(fd, wait=0.1):
             break
         if not p:
             raise OSError(errno.ENODEV, "Contrôleur HID déconnecté")
-        decoded = decode(p)
-        if decoded:
+        decoded = decoder(p)
+        if decoded is not None:
             last = decoded
     return last
+
+
+def decode_controller_batteries(packet):
+    if not is_motion_report(packet):
+        return None
+    # HID battery fields documented by Handheld Daemon and verified on Go 2.
+    # A zero level can accompany a powered-off handle.
+    return {side: packet[offset] for side, offset in (("left", 5), ("right", 7))
+            if attachment(packet, side) == "detached" and 0 < packet[offset] <= 100}
+
+
+def read_controller_batteries(composite_name):
+    try:
+        _, _, device = discover(require_motion_target=False, composite_name=composite_name)
+        fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            deadline = time.monotonic() + 0.18
+            while (remaining := deadline - time.monotonic()) > 0:
+                batteries = read_latest(fd, remaining, decoder=decode_controller_batteries)
+                if batteries is not None:
+                    return batteries
+        finally:
+            os.close(fd)
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+    return {}
 
 class SD:
     """Appels sd-bus natifs, pas de processus busctl à chaque échantillon."""

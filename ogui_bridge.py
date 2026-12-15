@@ -77,14 +77,15 @@ def schedule_steam_filter(username, user_home, *, remove=False, preferences=None
                         *args, description=f"{description} Legion Go 2 Steam controller filter")
 
 
-async def run_in_session(username, user_home, *command):
+async def run_in_session(username, user_home, *command, input_data=None):
     process = await asyncio.create_subprocess_exec(
         *command,
+        stdin=asyncio.subprocess.PIPE if input_data is not None else None,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         **_session_user(username, user_home),
     )
     try:
-        output, error = await asyncio.wait_for(process.communicate(), timeout=8)
+        output, error = await asyncio.wait_for(process.communicate(input_data), timeout=8)
     except (TimeoutError, asyncio.CancelledError):
         if process.returncode is None:
             try:

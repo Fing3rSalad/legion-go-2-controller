@@ -23,6 +23,8 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
 | **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, DSU toggle, button mappings and vibration settings per game. Global settings return when the game closes. |
+| **[Controller batteries](#controller-batteries)** | See the charge level of each detached controller when opening the panel. |
+| **[Diagnostic log](#diagnostic-log)** | Save a support report directly to Downloads from Modules. |
 
 ### Steam Input gyro aiming
 
@@ -70,6 +72,14 @@ Open **Modules** at the bottom of the panel to hide and disable individual featu
 Choose **Left** or **Right** when aiming with one detached controller. You have more freedom to rotate it in one hand, and moving the other controller won’t affect your aim. Choose **Both** when the controllers are attached and move together.
 
 Uninstalling the Decky plugin removes its OGUI extension and restores the original gyro sensor settings. If the controllers are off, a temporary task retries when they reconnect during the current boot. OGUI keeps the last global virtual controller setting.
+
+## Controller batteries
+
+At the top of the panel, **Controller batteries** shows a drawing and the remaining charge for each detached controller that is powered on. The plugin reads the levels when you open the panel.
+
+## Diagnostic log
+
+At the bottom of **Modules**, choose **Save log to Downloads** to create a diagnostic text file you can attach to a GitHub issue. It includes system and driver versions, the active virtual controller, physical gyro states, DSU status, the Steam controller filter, fan control ownership, and recent plugin messages.
 
 ## DSU Gyro Server
 
