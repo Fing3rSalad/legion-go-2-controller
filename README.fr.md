@@ -8,7 +8,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 > - Choisis **DualSense Edge** dans Legion Go 2 Controller pour conserver les réglages gyro par défaut de Steam Input.
 > - Pour garder la cible Steam Deck, ouvre les réglages **Steam Input → Gyroscope** du jeu concerné. Active **Inverser X** et règle l’**influence du roulis** sur **−100 %**. Ce contournement s’enregistre par jeu.
 >
-> **Le gyro DSU continue de fonctionner normalement.** Le correctif permanent doit être traité en amont, au niveau de la cible Steam Deck d’InputPlumber. [Signalement à InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
+> **Le gyro DSU continue de fonctionner normalement.** Une capture synchronisée pointe vers la conversion du gyro en mouvement de stick dans Steam Input. Le rapport HID indique le sens de lacet attendu, tandis que le stick droit virtuel bouge dans le sens opposé. [Signalement à Valve pour Steam Input (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [Signalement à InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
 <p>
   <img src="docs/capturetop.jpg" alt="Réglages de la manette virtuelle et du gyroscope dans le menu d’accès rapide de Steam" width="47%">

@@ -10,7 +10,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 > - Select **DualSense Edge** in Legion Go 2 Controller to keep the default Steam Input gyro settings.
 > - To keep the Steam Deck target, open the affected game's **Steam Input → Gyro** settings. Enable **Invert X** and set **Roll Influence** to **−100%**. This workaround is saved per game.
 >
-> **DSU gyro is unaffected.** A permanent fix needs to come from the upstream InputPlumber Steam Deck input path. [Reported to InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
+> **DSU gyro is unaffected.** A synchronized capture points to the Steam Input gyro-to-stick conversion. The HID report shows the expected yaw direction, while the virtual right stick moves in the opposite direction. [Valve Steam Input report (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [InputPlumber report (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
 <p>
   <img src="docs/capturetop.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller and gyroscope settings" width="47%">
