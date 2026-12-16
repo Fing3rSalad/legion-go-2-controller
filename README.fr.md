@@ -2,6 +2,14 @@
 
 Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le menu d’accès rapide de Steam.
 
+> [!WARNING]
+> **InputPlumber 0.86.0 sous Bazzite peut inverser le lacet avec la manette virtuelle Steam Deck (`deck-uhid`).**
+>
+> - Choisis **DualSense Edge** dans Legion Go 2 Controller pour conserver les réglages gyro par défaut de Steam Input.
+> - Pour garder la cible Steam Deck, ouvre les réglages **Steam Input → Gyroscope** du jeu concerné. Active **Inverser X** et règle l’**influence du roulis** sur **−100 %**. Ce contournement s’enregistre par jeu.
+>
+> **Le gyro DSU continue de fonctionner normalement.** Le correctif permanent doit être traité en amont, au niveau de la cible Steam Deck d’InputPlumber. [Signalement à InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
+
 <p>
   <img src="docs/capturetop.jpg" alt="Réglages de la manette virtuelle et du gyroscope dans le menu d’accès rapide de Steam" width="47%">
   <img src="docs/capturebottom.jpg" alt="Réglages des boutons du contrôleur gauche et de l’éclairage des joysticks" width="47%">

@@ -4,6 +4,14 @@
 
 Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Quick Access Menu.
 
+> [!WARNING]
+> **InputPlumber 0.86.0 on Bazzite can reverse yaw with the Steam Deck virtual controller (`deck-uhid`).**
+>
+> - Select **DualSense Edge** in Legion Go 2 Controller to keep the default Steam Input gyro settings.
+> - To keep the Steam Deck target, open the affected game's **Steam Input → Gyro** settings. Enable **Invert X** and set **Roll Influence** to **−100%**. This workaround is saved per game.
+>
+> **DSU gyro is unaffected.** A permanent fix needs to come from the upstream InputPlumber Steam Deck input path. [Reported to InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
+
 <p>
   <img src="docs/capturetop.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller and gyroscope settings" width="47%">
   <img src="docs/capturebottom.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the left controller buttons and joystick RGB settings" width="47%">
