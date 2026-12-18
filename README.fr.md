@@ -132,7 +132,7 @@ Le menu **Sensibilité** propose les paliers DPI fournis par le pilote Lenovo. L
 
 La section propose les effets Statique, Pulsation, Chromatique et Arc-en-ciel. Elle partage l’effet, la luminosité et, selon l’effet, la couleur et la vitesse avec le menu **Personnalisation** de Steam lorsque son gestionnaire LED est disponible. Le plugin utilise le pilote `hid-lenovo-go` pour rétablir la luminosité précédente si elle retombe à zéro au réveil.
 
-La détection de sortie de veille est adaptée de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), qui crédite [HueSync](https://github.com/honjow/HueSync) pour son implémentation RGB. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) et [LICENSE.HUESYNC](LICENSE.HUESYNC).
+La détection de sortie de veille est adaptée de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), qui crédite [HueSync](https://github.com/honjow/HueSync) pour son implémentation RGB. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) et [LICENSE.HUESYNC](licenses/LICENSE.HUESYNC).
 
 ## Choix de la manette virtuelle
 
@@ -164,7 +164,7 @@ Le code de ce plugin a été écrit par OpenAI Codex. Fing3rSalad a défini les 
 
 Le moteur reprend du code GPLv3 de [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control), créé par Luke Cama (Rodpad), et du [fork de codingadventures](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist a contribué à la rétro-ingénierie du contrôleur embarqué. Cette intégration adapte le cycle de vie, la détection du réveil et la protection thermique.
 
-Le plugin combiné est distribué sous [GPLv3](LICENSE), avec la [notice MIT d’origine](LICENSE.MIT) et les notices des composants tiers. Le ZIP d’installation contient les sources correspondantes et les scripts de compilation.
+Le plugin combiné est distribué sous [GPLv3](LICENSE). Le dossier [`licenses/`](licenses/) contient la [notice MIT d’origine](licenses/LICENSE.MIT) et les notices des composants tiers. Le ZIP d’installation inclut ces notices, les sources correspondantes et les scripts de compilation.
 
 ## Construction
 

@@ -151,11 +151,11 @@ OpenAI Codex wrote the plugin code. Fing3rSalad defined the features, guided dev
 
 The fan controller uses GPLv3 code from [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control) by Luke Cama (Rodpad) and the [codingadventures fork](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist contributed to reverse-engineering the embedded controller. The integrated version adapts lifecycle management, wake detection and thermal protection.
 
-Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](LICENSE.HUESYNC).
+Joystick RGB resume handling was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), whose lighting implementation credits [HueSync](https://github.com/honjow/HueSync). Their notices are included in [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) and [LICENSE.HUESYNC](licenses/LICENSE.HUESYNC).
 
-The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](LICENSE.MIT) and the existing third-party license notices are included. The installable archive contains the corresponding sources and build scripts.
+The combined plugin is distributed under [GPLv3](LICENSE). The [original MIT notice](licenses/LICENSE.MIT) and third-party notices are in [`licenses/`](licenses/). The installable archive contains these notices, the corresponding sources and the build scripts.
 
-The force-feedback test was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion/blob/402bc13ca2427c87b9ec77547c43fab13a363580/vibration_backend.py) by Rayek. The inherited vibration code credits piyush-tyagi-13 and M4ttiA. The notices are included in [LICENSE.LEGIONGO2COMPANION](LICENSE.LEGIONGO2COMPANION) and [LICENSE.VIBRATION-MIT](LICENSE.VIBRATION-MIT).
+The force-feedback test was adapted from [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion/blob/402bc13ca2427c87b9ec77547c43fab13a363580/vibration_backend.py) by Rayek. The inherited vibration code credits piyush-tyagi-13 and M4ttiA. The notices are included in [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) and [LICENSE.VIBRATION-MIT](licenses/LICENSE.VIBRATION-MIT).
 
 ## Build
 

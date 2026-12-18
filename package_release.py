@@ -35,11 +35,14 @@ BACKEND_SOURCES = (
 )
 SOURCES = (
     "LICENSE",
-    "LICENSE.DECKY",
-    "LICENSE.MIT",
-    "LICENSE.HUESYNC",
-    "LICENSE.LEGIONGO2COMPANION",
-    "LICENSE.VIBRATION-MIT",
+    "licenses/LICENSE.DECKY",
+    "licenses/LICENSE.MIT",
+    "licenses/LICENSE.HUESYNC",
+    "licenses/LICENSE.LEGIONGO2COMPANION",
+    "licenses/LICENSE.VIBRATION-MIT",
+    "licenses/gyro-dsu/LICENSE",
+    "licenses/gyro-dsu/LICENSE.Asio",
+    "licenses/gyro-dsu/LICENSE.CRCpp",
     "ogui-extension/plugin.json",
     "ogui-extension/plugin.gd",
     "ogui-extension/cpu_boost.gd",
@@ -59,9 +62,6 @@ SOURCES = (
     "src/vibration.tsx",
     "tsconfig.json",
     "vendor/gyro-dsu/LegionGoGyroDSU-Go2",
-    "vendor/gyro-dsu/LICENSE",
-    "vendor/gyro-dsu/LICENSE.Asio",
-    "vendor/gyro-dsu/LICENSE.CRCpp",
     "vendor/gyro-dsu/source.tar.gz",
 )
 
