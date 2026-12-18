@@ -25,6 +25,7 @@ type PluginStatus = Status & ProfileStatus & {
     rightAvailable: boolean; error: MessageKey | null} | null;
 };
 const getStatus = callable<[refreshOgui: boolean],PluginStatus>("get_status");
+const getPanelStatus = callable<[],PluginStatus>("get_panel_status");
 const installOgui = callable<[],PluginStatus>("install_ogui_extension");
 const restartSteam = callable<[],PluginStatus>("restart_steam");
 const setController = callable<[Controller],PluginStatus>("set_controller");
@@ -325,17 +326,22 @@ function ControllerBatteryRow({t, locale, visible}: {
   </div>;
 }
 
-function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void}) {
+function Content({syncWatchers, readCachedStatus}: {
+  syncWatchers: (status: PluginStatus) => void;
+  readCachedStatus: () => PluginStatus | undefined;
+}) {
   const { t, statusText, locale } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
   const panelVisible = usePanelVisibility(panel);
-  const [status,setStatus] = useState<PluginStatus>();
+  const [status,setStatus] = useState(readCachedStatus);
+  const [statusConfirmed, setStatusConfirmed] = useState(false);
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState<"read" | "action">();
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
   const [dsuInstallScope,setDsuInstallScope] = useState<string | null>();
   const firstStatus = useRef(true);
+  const statusRevision = useRef(0);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
   const buttonActions = [
     {label:t("buttonDefault"), data:"default"},
@@ -353,28 +359,54 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
   useEffect(() => {
     if (busy) return;
     let alive = true;
-    const update = (refreshOgui = false) => {getStatus(refreshOgui).then(s => {
-      if (alive) {
-        setStatus(s);
-        syncWatchers(s);
+    let reading = false;
+    let refreshOgui = firstStatus.current;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = async (read: () => Promise<PluginStatus>) => {
+      const revision = statusRevision.current;
+      try {
+        const next = await read();
+        if (!alive || statusRevision.current !== revision) return;
+        setStatus(next);
+        setStatusConfirmed(true);
+        syncWatchers(next);
         setFailure(previous => previous === "read" ? undefined : previous);
+      } catch (error) {
+        if (!alive || statusRevision.current !== revision) return;
+        setFailure(previous => previous ?? "read");
+        console.error("Legion Go 2 Controller:", error);
       }
-    }).catch(error => {
-      if (alive) setFailure(previous => previous ?? "read");
-      console.error("Legion Go 2 Controller:", error);
-    });};
-    const onVisible = () => { if (!document.hidden) update(true); };
-    update(firstStatus.current);
-    firstStatus.current = false;
-    const interval = setInterval(() => update(),1000);
+    };
+    const poll = async () => {
+      clearTimeout(timer);
+      reading = true;
+      if (firstStatus.current) {
+        // Read the current profile before asking OGUI to check its extension.
+        await update(getPanelStatus);
+        if (!alive) return;
+        firstStatus.current = false;
+      }
+      const force = refreshOgui;
+      refreshOgui = false;
+      await update(() => getStatus(force));
+      reading = false;
+      if (alive) timer = setTimeout(poll, refreshOgui ? 0 : 1000);
+    };
+    const onVisible = () => {
+      if (document.hidden) return;
+      refreshOgui = true;
+      if (!reading) void poll();
+    };
+    void poll();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      clearInterval(interval);
+      clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   },[busy, syncWatchers]);
   const invoke = useCallback(async (fn:()=>Promise<PluginStatus>) => {
+    statusRevision.current += 1;
     setBusy(true);setFailure(undefined);
     try {
       const next = await fn();
@@ -400,7 +432,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
   const oguiState = status?.ogui.state ?? "checking";
   const gameId = status?.gameId;
   const gameAmbiguous = status?.gameAmbiguous ?? false;
-  const inputsLocked = busy || gameAmbiguous;
+  const inputsLocked = !statusConfirmed || busy || gameAmbiguous;
   const profileEnabled = status?.profileEnabled ?? false;
   const profileGame = profileEnabled ? gameId ?? null : null;
   const dsuInstallOffered = !!dsu && !dsu.blocked && !dsu.installed && dsuInstallScope === profileGame;
@@ -451,7 +483,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
   const filterPending = status?.steamFilterState === "pending";
   const filterUnverified = status?.steamFilterState === "unverified";
   const restartSteamButton = <PanelSectionRow>
-    <ButtonItem layout="below" disabled={busy} onClick={() => showModal(
+    <ButtonItem layout="below" disabled={busy || !statusConfirmed} onClick={() => showModal(
       <ConfirmModal strTitle={t("restartSteam")}
         strDescription={t("restartConfirm")}
         strOKButtonText={t("restartSteam")} strCancelButtonText={t("cancel")}
@@ -478,7 +510,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
     {enabled("profiles") && status && gameId && <PanelSection>
       <PanelSectionRow>
         <ToggleField label={t("useGameProfile")} description={status.gameName || gameId} checked={profileEnabled}
-          disabled={busy || !!controllerPreview || !!gyroPreview}
+          disabled={!statusConfirmed || busy || !!controllerPreview || !!gyroPreview}
           onChange={enabled => invoke(() => setGameProfileEnabled(gameId, enabled))}/>
       </PanelSectionRow>
       {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
@@ -507,7 +539,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
       {(oguiState === "missing" || oguiState === "update") &&
-        <PanelSectionRow><ButtonItem layout="below" disabled={busy} onClick={()=>invoke(installOgui)}>
+        <PanelSectionRow><ButtonItem layout="below" disabled={busy || !statusConfirmed} onClick={()=>invoke(installOgui)}>
           {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
         </ButtonItem></PanelSectionRow>}
       {!filterPending && oguiState === "waiting" && restartSteamButton}
@@ -538,7 +570,7 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
         <PanelSectionRow><ButtonItem layout="below" disabled={inputsLocked} onClick={()=>invoke(
           () => profileGame ? updateGameProfile(profileGame, "mode", status.mode) : setMode(status.mode))}>{t("reapplyNativeGyro")}</ButtonItem></PanelSectionRow>}
       {!xbox && <PanelSectionRow>
-        <ButtonItem layout="below" disabled={busy || !status}
+        <ButtonItem layout="below" disabled={busy || !statusConfirmed}
           onClick={() => showModal(<GyroTest t={t} mode={gyroMode ?? "native"}/>)}>
           {t("gyroTestButton")}
         </ButtonItem>
@@ -596,15 +628,16 @@ function Content({syncWatchers}: {syncWatchers: (status: PluginStatus) => void})
     </PanelSection>}
     <PanelSection title={t("modulesSelection")}>
       <PanelSectionRow>
-        <ButtonItem layout="below" disabled={!status || busy} onClick={() => {
+        <ButtonItem layout="below" disabled={!statusConfirmed || busy} onClick={() => {
           if (status) showModal(<Modules initial={status} onStatus={next => {
+            statusRevision.current += 1;
             setStatus(next);
             syncWatchers(next);
           }}/>);
         }}>{t("modules")}</ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.1</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.2</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>
@@ -615,11 +648,12 @@ export default definePlugin(() => {
   let stopRgb: (() => void) | undefined;
   let stopProfiles: (() => void) | undefined;
   let disposed = false;
-  let initialized = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  const syncWatchers = ({modules}: PluginStatus) => {
+  let cachedStatus: PluginStatus | undefined;
+  const syncWatchers = (status: PluginStatus) => {
     if (disposed) return;
-    initialized = true;
+    cachedStatus = status;
+    const {modules} = status;
     clearTimeout(retry);
     if (modules.rgb) stopRgb ??= watchSteamRgb();
     else {stopRgb?.(); stopRgb = undefined;}
@@ -627,16 +661,18 @@ export default definePlugin(() => {
     else {stopProfiles?.(); stopProfiles = undefined;}
   };
   const initialize = () => {
-    if (initialized || disposed) return;
-    void getStatus(false).then(syncWatchers).catch(() => {
-      if (!initialized && !disposed) retry = setTimeout(initialize, 1000);
+    if (cachedStatus || disposed) return;
+    void getStatus(false).then(status => {
+      if (!cachedStatus) syncWatchers(status);
+    }).catch(() => {
+      if (!cachedStatus && !disposed) retry = setTimeout(initialize, 1000);
     });
   };
   initialize();
   return {
     name: "Legion Go 2 Controller",
     titleView: <ControllerTitle/>,
-    content: <Content syncWatchers={syncWatchers}/>,
+    content: <Content syncWatchers={syncWatchers} readCachedStatus={() => cachedStatus}/>,
     icon: <LegionGoIcon/>,
     onDismount: () => {
       disposed = true;

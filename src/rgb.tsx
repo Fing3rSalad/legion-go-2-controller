@@ -16,9 +16,10 @@ const effectLabels: Record<RgbEffect, MessageKey> = {
 };
 const hasColor = (effect?: RgbEffect) => effect === "monocolor" || effect === "breathe";
 const hasSpeed = (effect?: RgbEffect) => effect !== undefined && effect !== "monocolor";
-const hueTrack = gamepadSliderClasses?.SliderTrack;
-const hueStyle = hueTrack && `
-  .legion-go-2-hue .${hueTrack} {
+const legacySliderTrack = gamepadSliderClasses?.SliderTrack;
+const hueTrackSelector = legacySliderTrack ? `:is(.SliderTrack, .${legacySliderTrack})` : ".SliderTrack";
+const hueStyle = `
+  .legion-go-2-hue ${hueTrackSelector} {
     --left-track-color: transparent;
     --colored-toggles-main-color: transparent;
     background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f);
@@ -128,7 +129,6 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
   const hue = current.hue ?? 0;
   return <PanelSection title={t("joystickRgb")}>
     {status?.available ? <>
-      {hueStyle && <style>{hueStyle}</style>}
       <PanelSectionRow>
         <ToggleField label={t("rgbLighting")} checked={current.enabled ?? false}
           onChange={enabled => edit({enabled})}/>
@@ -140,6 +140,7 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
       </PanelSectionRow>
       {hasColor(current.effect) && <PanelSectionRow>
         <div className="legion-go-2-hue">
+          <style>{hueStyle}</style>
           <SliderField layout="below" min={0} max={STEAM_HUE_MAX} step={1}
             minimumDpadGranularity={5} value={Math.min(hue, STEAM_HUE_MAX)} showValue={false}
             disabled={current.colorAvailable === false}

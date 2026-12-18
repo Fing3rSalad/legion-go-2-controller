@@ -1,5 +1,7 @@
 # Legion Go 2 Controller
 
+[![Downloads on GitHub (latest release)](https://img.shields.io/github/downloads/Fing3rSalad/legion-go-2-controller/latest/total?label=Downloads%20%28latest%20release%29&logo=github)](https://github.com/Fing3rSalad/legion-go-2-controller/releases/latest)
+
 [Français](README.fr.md)
 
 Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Quick Access Menu.

@@ -547,6 +547,10 @@ class Plugin:
         finally:
             self.vibration_in_flight = False
 
+    async def get_panel_status(self):
+        async with self.lock:
+            return self._result()
+
     async def get_status(self, refresh_ogui=False):
         offset = joystick_rgb.suspend_offset()
         resumed = (offset is not None and self.ogui_suspend_offset is not None
