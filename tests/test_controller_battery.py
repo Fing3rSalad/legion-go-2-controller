@@ -9,7 +9,7 @@ class ControllerBatteryTests(unittest.TestCase):
     def setUpClass(cls):
         # The packet decoder can also be tested on a non-Linux build host.
         with patch.dict("sys.modules", {"fcntl": ModuleType("fcntl")}):
-            cls.relay = importlib.import_module("relay")
+            cls.relay = importlib.import_module("backend.relay")
 
     @staticmethod
     def report(left, right, length=64):

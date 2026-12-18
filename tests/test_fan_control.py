@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-import fan_control
-import fan_logic
+from backend import fan_control
+from backend import fan_logic
 
 
 class FanControlTests(unittest.TestCase):
@@ -196,7 +196,7 @@ class FanControlTests(unittest.TestCase):
                 raise OSError(errno.EIO, "Temporary EC error")
             return self.ec(fd, address, value)
 
-        with patch.object(self.fan, "_ec", side_effect=ec), patch("fan_control.time.sleep") as wait:
+        with patch.object(self.fan, "_ec", side_effect=ec), patch("backend.fan_control.time.sleep") as wait:
             self.fan._restore_orphan()
         wait.assert_called_once_with(0.25)
         self.assertEqual(self.flock.call_count, 2)

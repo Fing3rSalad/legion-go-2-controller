@@ -7,7 +7,10 @@ from pathlib import Path
 
 import yaml
 
-from button_keys import BUTTON_SOURCES, target_events
+if __package__:
+    from .button_keys import BUTTON_SOURCES, target_events
+else:
+    from button_keys import BUTTON_SOURCES, target_events
 
 
 SERVICE = "org.shadowblip.InputPlumber"

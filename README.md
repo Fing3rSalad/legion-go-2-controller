@@ -165,4 +165,6 @@ npm run build
 python3 package_release.py
 ```
 
-The installable archive appears in `build/`. The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
+The Python sources are in [`backend/`](backend/). The installable archive appears in `build/` and places `main.py` and its sibling modules at the plugin root for Decky.
+
+The gyro decoder uses HID offsets documented by [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).

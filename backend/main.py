@@ -654,7 +654,10 @@ class Plugin:
         return self._result()
 
     def _collect_diagnostic(self):
-        version = json.loads(Path(__file__).with_name("package.json").read_text(encoding="utf-8"))["version"]
+        manifest = Path(__file__).with_name("package.json")
+        if not manifest.is_file():
+            manifest = manifest.parent.parent / manifest.name
+        version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
         try:
             target, _ = self._read_target()
             controller = targets.TARGET_NAMES.get(target, "other")

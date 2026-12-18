@@ -174,4 +174,6 @@ npm run build
 python3 package_release.py
 ```
 
-Le ZIP d’installation se trouve dans `build/`. Le testeur du gyro utilise les offsets HID documentés par [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
+Les sources Python se trouvent dans [`backend/`](backend/). Le ZIP d’installation apparaît dans `build/` et place `main.py` et les modules Python à la racine du plugin pour Decky.
+
+Le testeur du gyro utilise les offsets HID documentés par [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).

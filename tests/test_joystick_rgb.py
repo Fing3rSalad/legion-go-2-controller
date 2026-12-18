@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from joystick_rgb import JoystickRgb, Reading, WAKE_SETTLE_SECONDS, WAKE_WINDOW_SECONDS
+from backend.joystick_rgb import JoystickRgb, Reading, WAKE_SETTLE_SECONDS, WAKE_WINDOW_SECONDS
 
 
 class JoystickRgbTests(unittest.TestCase):

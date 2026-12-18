@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from diagnostics import downloads_directory, imu_state, redact, save_report
+from backend.diagnostics import downloads_directory, imu_state, redact, save_report
 
 
 class DiagnosticTests(unittest.TestCase):
@@ -26,8 +26,8 @@ class DiagnosticTests(unittest.TestCase):
     def test_resolves_localized_downloads_and_falls_back_when_unset(self):
         with TemporaryDirectory() as root:
             home = Path(root)
-            with patch("diagnostics.Path.home", return_value=home), \
-                    patch("diagnostics.subprocess.check_output", side_effect=[str(home / "Téléchargements"), str(home)]):
+            with patch("backend.diagnostics.Path.home", return_value=home), \
+                    patch("backend.diagnostics.subprocess.check_output", side_effect=[str(home / "Téléchargements"), str(home)]):
                 self.assertEqual(downloads_directory(), home / "Téléchargements")
                 self.assertEqual(downloads_directory(), home / "Downloads")
 

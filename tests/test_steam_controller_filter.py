@@ -4,8 +4,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import ogui_bridge
-from steam_controller_filter import CONTROLLERS, SteamFilter, read_entry
+from backend import ogui_bridge
+from backend.steam_controller_filter import CONTROLLERS, SteamFilter, read_entry
 
 
 EMPTY = b'"InstallConfigStore"\n{\n\t"Unrelated"\t"keep"\n}\n'
@@ -18,7 +18,7 @@ class SteamControllerFilterTests(unittest.TestCase):
         self.config = self.filter.config
         self.config.parent.mkdir(parents=True)
         self.config.write_bytes(EMPTY)
-        self.steam_pid = self.enterContext(patch("steam_controller_filter.steam_pid", return_value=None))
+        self.steam_pid = self.enterContext(patch("backend.steam_controller_filter.steam_pid", return_value=None))
         self.enterContext(patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(self.home)}))
 
     def ids(self):
@@ -97,7 +97,7 @@ class SteamControllerFilterTests(unittest.TestCase):
         plugin = self.home / "plugin"
         plugin.mkdir()
         self.steam_pid.side_effect = [1234, None]
-        with patch("steam_controller_filter.wait_for_steam") as wait:
+        with patch("backend.steam_controller_filter.wait_for_steam") as wait:
             self.filter.run(plugin, remove=False)
         wait.assert_called_once_with(1234)
         self.assertEqual(self.ids(), list(CONTROLLERS))
@@ -116,7 +116,7 @@ class SteamControllerFilterTests(unittest.TestCase):
             else:
                 plugin.mkdir()
 
-        with patch("steam_controller_filter.time.sleep", side_effect=replace_plugin):
+        with patch("backend.steam_controller_filter.time.sleep", side_effect=replace_plugin):
             self.filter.run(plugin, remove=True)
         self.assertEqual(self.ids(), list(CONTROLLERS))
         self.assertTrue(self.filter.record.exists())
@@ -133,7 +133,7 @@ class SteamControllerFilterTests(unittest.TestCase):
         plugin = self.home / "plugin"
         self.filter.apply_if_closed(remove=False)
         self.steam_pid.side_effect = [1234, None, None]
-        with patch("steam_controller_filter.time.monotonic", return_value=0):
+        with patch("backend.steam_controller_filter.time.monotonic", return_value=0):
             self.filter.run(plugin, remove=True)
         self.assertEqual(self.config.read_bytes(), EMPTY)
         self.assertFalse(self.filter.record.exists())
@@ -141,9 +141,9 @@ class SteamControllerFilterTests(unittest.TestCase):
     def test_steam_and_ogui_workers_are_handed_to_systemd_under_the_session_user(self):
         session = {"env": {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.home)},
                    "user": 1000, "group": 1000}
-        with patch("ogui_bridge.os.geteuid", return_value=0, create=True), \
-                patch("ogui_bridge._session_user", return_value=session), \
-                patch("ogui_bridge.subprocess.run") as launch:
+        with patch("backend.ogui_bridge.os.geteuid", return_value=0, create=True), \
+                patch("backend.ogui_bridge._session_user", return_value=session), \
+                patch("backend.ogui_bridge.subprocess.run") as launch:
             ogui_bridge.schedule_steam_filter("player", self.home)
             ogui_bridge.schedule_steam_filter("player", self.home, remove=True)
             ogui_bridge.schedule_removal("player", self.home)

@@ -1,7 +1,7 @@
 import unittest
 
-import button_keys
-from game_profiles import profile
+from backend import button_keys
+from backend.game_profiles import profile
 
 
 class ButtonActionTests(unittest.TestCase):

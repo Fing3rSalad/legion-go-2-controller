@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-import targets
+from backend import targets
 
 
 class CompositeDetectionTests(unittest.TestCase):

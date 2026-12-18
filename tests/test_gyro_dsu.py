@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from gyro_dsu import GyroDsu, remove_if_uninstalled
+from backend.gyro_dsu import GyroDsu, remove_if_uninstalled
 
 
 class GyroDsuTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class GyroDsuTests(unittest.TestCase):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as external:
             external.bind(("127.0.0.1", 0))
             dsu = GyroDsu(self.marker, logging.getLogger(__name__), address=external.getsockname())
-            with patch("gyro_dsu.subprocess.Popen") as launch:
+            with patch("backend.gyro_dsu.subprocess.Popen") as launch:
                 dsu.sync(True)
                 self.assertEqual(dsu.error, "gyroDsuPortBusy")
                 dsu.close()
@@ -37,13 +37,13 @@ class GyroDsuTests(unittest.TestCase):
         dsu.process = Mock()
         dsu.process.poll.return_value = None
         dsu.status_fd = 123
-        with patch("gyro_dsu.os.read", side_effect=[BlockingIOError(), b"01", b"0"]):
+        with patch("backend.gyro_dsu.os.read", side_effect=[BlockingIOError(), b"01", b"0"]):
             self.assertFalse(dsu.status()["rightAvailable"])
             self.assertTrue(dsu.status()["rightAvailable"])
             self.assertFalse(dsu.status()["rightAvailable"])
 
     def test_replacing_package_during_update_keeps_consent(self):
-        with patch("gyro_dsu.time.sleep", side_effect=lambda _: self.package.mkdir()):
+        with patch("backend.gyro_dsu.time.sleep", side_effect=lambda _: self.package.mkdir()):
             remove_if_uninstalled(self.package, self.marker)
         self.assertTrue(self.marker.is_file())
 
@@ -58,7 +58,7 @@ class GyroDsuTests(unittest.TestCase):
 
     def test_scheduled_cleanup_runs_after_the_package_is_gone(self):
         dsu = GyroDsu(self.marker, logging.getLogger(__name__))
-        with patch("gyro_dsu.PACKAGE", self.package), patch("gyro_dsu.subprocess.run") as launch:
+        with patch("backend.gyro_dsu.PACKAGE", self.package), patch("backend.gyro_dsu.subprocess.run") as launch:
             dsu.schedule_uninstall_cleanup()
         command = launch.call_args.args[0]
         python_args = command[command.index("/usr/bin/python3") + 1:]

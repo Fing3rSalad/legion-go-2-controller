@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-import power_button
+from backend import power_button
 
 
 class PowerButtonRecoveryTests(unittest.IsolatedAsyncioTestCase):

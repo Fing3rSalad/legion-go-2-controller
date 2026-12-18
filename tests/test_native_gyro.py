@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from native_gyro import NativeGyro
+from backend.native_gyro import NativeGyro
 
 
 class NativeGyroTests(unittest.TestCase):

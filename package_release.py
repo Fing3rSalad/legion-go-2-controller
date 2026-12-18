@@ -12,13 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent
 # Decky uses this folder name for settings and calibration from earlier versions.
 PLUGIN_FOLDER = "LegionGo2GyroSelector"
-SOURCES = (
-    "LICENSE",
-    "LICENSE.DECKY",
-    "LICENSE.MIT",
-    "LICENSE.HUESYNC",
-    "LICENSE.LEGIONGO2COMPANION",
-    "LICENSE.VIBRATION-MIT",
+BACKEND_SOURCES = (
     "button_keys.py",
     "cpu_profile.py",
     "diagnostics.py",
@@ -31,6 +25,21 @@ SOURCES = (
     "main.py",
     "native_gyro.py",
     "ogui_bridge.py",
+    "power_button.py",
+    "profile_route.py",
+    "relay.py",
+    "steam_controller_filter.py",
+    "steam_keyboard.py",
+    "targets.py",
+    "vibration.py",
+)
+SOURCES = (
+    "LICENSE",
+    "LICENSE.DECKY",
+    "LICENSE.MIT",
+    "LICENSE.HUESYNC",
+    "LICENSE.LEGIONGO2COMPANION",
+    "LICENSE.VIBRATION-MIT",
     "ogui-extension/plugin.json",
     "ogui-extension/plugin.gd",
     "ogui-extension/cpu_boost.gd",
@@ -38,12 +47,7 @@ SOURCES = (
     "package.json",
     "package_release.py",
     "plugin.json",
-    "power_button.py",
-    "profile_route.py",
-    "relay.py",
     "rollup.config.js",
-    "steam_controller_filter.py",
-    "steam_keyboard.py",
     "src/fan.tsx",
     "src/fps-mouse.tsx",
     "src/game-profile.tsx",
@@ -53,14 +57,12 @@ SOURCES = (
     "src/rgb.tsx",
     "src/steam-rgb.ts",
     "src/vibration.tsx",
-    "targets.py",
     "tsconfig.json",
     "vendor/gyro-dsu/LegionGoGyroDSU-Go2",
     "vendor/gyro-dsu/LICENSE",
     "vendor/gyro-dsu/LICENSE.Asio",
     "vendor/gyro-dsu/LICENSE.CRCpp",
     "vendor/gyro-dsu/source.tar.gz",
-    "vibration.py",
 )
 
 
@@ -76,10 +78,15 @@ def read_source(path):
     return path.read_bytes().replace(b"\r\n", b"\n")
 
 
-def package():
+def package(destination=None):
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
-    bundle_files = SOURCES + ("dist/index.js", "dist/index.js.map")
-    if not all((ROOT / name).is_file() for name in bundle_files):
+    bundle_files = {name: ROOT / name for name in (*SOURCES, "dist/index.js", "dist/index.js.map")}
+    # Decky loads main.py from the archive root, where its sibling modules also live.
+    backend_dir = ROOT / "backend"
+    if not backend_dir.is_dir():
+        backend_dir = ROOT  # Also support rebuilding from an extracted plugin ZIP.
+    bundle_files.update({name: backend_dir / name for name in BACKEND_SOURCES})
+    if not all(path.is_file() for path in bundle_files.values()):
         raise SystemExit("Required files are missing. Run npm run build first.")
 
     extension = BytesIO()
@@ -103,11 +110,11 @@ def package():
     if not api_sources:
         raise SystemExit("Matching @decky/api sources are missing. Run npm ci first.")
 
-    destination = ROOT / "build" / f"LegionGo2Controller-v{version}.zip"
+    if destination is None:
+        destination = ROOT / "build" / f"LegionGo2Controller-v{version}.zip"
     destination.parent.mkdir(exist_ok=True)
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
-        for name in bundle_files:
-            path = ROOT / name
+        for name, path in bundle_files.items():
             executable = name == "vendor/gyro-dsu/LegionGoGyroDSU-Go2"
             if executable or name.endswith(".tar.gz") or name.startswith("dist/"):
                 data = path.read_bytes()

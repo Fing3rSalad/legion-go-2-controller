@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from vibration import FpsDpi, Vibration
+from backend.vibration import FpsDpi, Vibration
 
 
 class VibrationTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class VibrationTests(unittest.TestCase):
         self.intensity.write_text("medium\n")
         self.haptics.write_text("true\n")
         # Windows cannot create names containing the colons used by Linux HID sysfs.
-        self.enterContext(patch("vibration.PRODUCT", re.compile(r"controller-(61E[B-E])")))
+        self.enterContext(patch("backend.vibration.PRODUCT", re.compile(r"controller-(61E[B-E])")))
         driver = Mock()
         driver.glob.side_effect = lambda _: self.root.iterdir()
         self.journal = self.root / "vibration-profile.json"
@@ -47,7 +47,7 @@ class VibrationTests(unittest.TestCase):
 
     def test_force_feedback_test_is_only_available_when_vibration_is_enabled(self):
         node = Path("/dev/input/event3")
-        with patch.object(self.vibration, "endpoint", return_value=node), patch("vibration._play_rumble") as play:
+        with patch.object(self.vibration, "endpoint", return_value=node), patch("backend.vibration._play_rumble") as play:
             self.assertTrue(self.vibration.status()["canTest"])
             self.assertFalse(self.vibration.test()["failed"])
             play.assert_called_once_with(node, 0x61EB)
@@ -99,7 +99,7 @@ class VibrationTests(unittest.TestCase):
         self.vibration.retiring = True
         self.assertFalse(self.vibration.apply_profile({"intensity": "off"}))
         with patch.object(self.vibration, "device", side_effect=[None] * 11 + [self.device]), \
-                patch("vibration.time.sleep") as wait:
+                patch("backend.vibration.time.sleep") as wait:
             self.vibration.restore_when_available(self.vibration.owner)
         self.assertEqual(wait.call_count, 11)
         self.assertEqual(self.intensity.read_text().strip(), "medium")

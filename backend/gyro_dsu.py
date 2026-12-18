@@ -17,6 +17,8 @@ import zlib
 
 ADDRESS = ("127.0.0.1", 26760)
 PACKAGE = Path(__file__).resolve().parent
+if PACKAGE.name == "backend":
+    PACKAGE = PACKAGE.parent
 BINARY = PACKAGE / "vendor" / "gyro-dsu" / "LegionGoGyroDSU-Go2"
 
 

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import cpu_profile
+from backend import cpu_profile
 
 
 class CpuProfileTests(unittest.TestCase):

@@ -15,7 +15,7 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.settings = Path(self.enterContext(tempfile.TemporaryDirectory()))
         decky = SimpleNamespace(DECKY_PLUGIN_SETTINGS_DIR=self.settings, logger=logging.getLogger(__name__))
         with patch.dict(sys.modules, {"decky": decky}):
-            source = Path(__file__).resolve().parents[1] / "main.py"
+            source = Path(__file__).resolve().parents[1] / "backend" / "main.py"
             spec = importlib.util.spec_from_file_location("test_profile_backend", source)
             backend = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(backend)

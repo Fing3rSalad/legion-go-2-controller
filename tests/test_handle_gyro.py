@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from handle_gyro import HandleGyro, HandlesUnavailable, read_switch, write_switch
+from backend.handle_gyro import HandleGyro, HandlesUnavailable, read_switch, write_switch
 
 
 class HandleGyroTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class HandleGyroTests(unittest.TestCase):
         self.journal = root / "journal.json"
         self.gyro = HandleGyro(self.save, self.journal, self.driver)
         self.device = self.make_device("attached")
-        self.enterContext(patch("handle_gyro.handle_switches", side_effect=lambda _: self.switches()))
+        self.enterContext(patch("backend.handle_gyro.handle_switches", side_effect=lambda _: self.switches()))
 
     def switches(self):
         return {side: self.device / f"{side}_handle" / "imu_enabled" for side in ("left", "right")}
@@ -71,7 +71,7 @@ class HandleGyroTests(unittest.TestCase):
         offset = 0.0
         self.gyro.suspend_offset = lambda: offset
         self.gyro.apply("right")
-        with patch("handle_gyro.read_switch", wraps=read_switch) as read:
+        with patch("backend.handle_gyro.read_switch", wraps=read_switch) as read:
             self.gyro.apply("right")
             read.assert_not_called()
             write_switch(self.switches()["left"], True)
@@ -100,14 +100,14 @@ class HandleGyroTests(unittest.TestCase):
         left = self.switches()["left"]
         left.write_text("unknown\n")
         with patch.object(self.gyro, "_exclusive", side_effect=AssertionError("Must not wait for the HID lock")), \
-                patch("handle_gyro.subprocess.run") as start:
+                patch("backend.handle_gyro.subprocess.run") as start:
             self.gyro.schedule_restore()
         command = start.call_args.args[0]
         token, recovery = command[-2:]
         self.assertIn("systemd-run", command[0])
         self.assertEqual(Path(recovery), self.journal)
         self.assertEqual(self.gyro.pending.read_text(), token)
-        with patch("handle_gyro.time.sleep", side_effect=lambda _: left.write_text("false\n")):
+        with patch("backend.handle_gyro.time.sleep", side_effect=lambda _: left.write_text("false\n")):
             self.gyro.restore_when_ready(token)
         self.assertEqual(self.state(), (True, True))
         self.assertFalse(self.journal.exists())
@@ -131,7 +131,7 @@ class HandleGyroTests(unittest.TestCase):
                 raise OSError("Disconnected")
             write_switch(path, enabled)
 
-        with patch("handle_gyro.write_switch", side_effect=fail_left):
+        with patch("backend.handle_gyro.write_switch", side_effect=fail_left):
             with self.assertRaises(OSError):
                 self.gyro.apply("right")
         self.assertEqual(self.state(), (True, False))

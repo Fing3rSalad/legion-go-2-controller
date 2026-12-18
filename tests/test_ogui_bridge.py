@@ -6,14 +6,14 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
-from ogui_bridge import Bridge, PLUGIN_ID, PROTOCOL, call
+from backend.ogui_bridge import Bridge, PLUGIN_ID, PROTOCOL, call
 
 
 class BridgeCallTests(unittest.IsolatedAsyncioTestCase):
     async def test_cpu_policy_is_passed_via_stdin(self):
         payload = json.dumps({"games": {"692890": False}})
         run = AsyncMock(return_value=(0, b'{"state":"ready"}', b""))
-        with patch("ogui_bridge.run_in_session", run):
+        with patch("backend.ogui_bridge.run_in_session", run):
             self.assertEqual(await call("deck", "/home/deck", "cpu_policy", payload), {"state": "ready"})
         self.assertEqual(run.await_args.args[-1], "cpu_policy")
         self.assertEqual(run.await_args.kwargs["input_data"], payload.encode("utf-8"))

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from steam_keyboard import EV_KEY, INPUT_EVENT, KEY_F24, KeyboardShortcut, keyboard_presses
+from backend.steam_keyboard import EV_KEY, INPUT_EVENT, KEY_F24, KeyboardShortcut, keyboard_presses
 
 
 class SteamKeyboardTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class SteamKeyboardTests(unittest.TestCase):
             (device / f"event{number}").touch()
             (device / "name").write_text("InputPlumber Keyboard\n")
         keyboard = KeyboardShortcut()
-        with patch("steam_keyboard.Path", return_value=root), patch("steam_keyboard.os.open") as open_device:
+        with patch("backend.steam_keyboard.Path", return_value=root), patch("backend.steam_keyboard.os.open") as open_device:
             keyboard._open()
         open_device.assert_not_called()
         self.assertIsNone(keyboard.fd)
