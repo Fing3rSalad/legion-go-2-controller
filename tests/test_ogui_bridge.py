@@ -3,12 +3,41 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
-from ogui_bridge import Bridge, PLUGIN_ID, PROTOCOL
+from ogui_bridge import Bridge, PLUGIN_ID, PROTOCOL, call
+
+
+class BridgeCallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cpu_policy_is_passed_via_stdin(self):
+        payload = json.dumps({"games": {"692890": False}})
+        run = AsyncMock(return_value=(0, b'{"state":"ready"}', b""))
+        with patch("ogui_bridge.run_in_session", run):
+            self.assertEqual(await call("deck", "/home/deck", "cpu_policy", payload), {"state": "ready"})
+        self.assertEqual(run.await_args.args[-1], "cpu_policy")
+        self.assertEqual(run.await_args.kwargs["input_data"], payload.encode("utf-8"))
 
 
 class BridgeTests(unittest.TestCase):
+    def test_cpu_policy_migrates_a_baseline_and_rejects_stale_cleanup(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bridge = Bridge(root / "data", root / "runtime", root / "extension.zip")
+        bridge.cpu_policy(json.dumps({"owner": 42, "instance": "old", "global": False,
+                                      "games": {"744": True}, "recover": True}))
+        policy = bridge.runtime / "cpu-boost.json"
+        recovery = bridge.runtime / "cpu-boost-recovery.json"
+        self.assertEqual(json.loads(policy.read_text())["games"], {"744": True})
+        self.assertEqual(json.loads(recovery.read_text()), {"boost": True})
+        bridge.cpu_policy(json.dumps({"owner": 42, "instance": "new", "global": None,
+                                      "games": {}, "recover": False}))
+        self.assertEqual(json.loads(recovery.read_text()), {"boost": True})
+        bridge.clear_cpu_policy("42", "old")
+        self.assertEqual(json.loads(policy.read_text())["instance"], "new")
+        bridge.clear_cpu_policy("42", "new")
+        self.assertFalse(policy.exists())
+        self.assertTrue(recovery.exists())
+
     def test_ready_status_uses_version_from_bundled_manifest(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         bundle = root / "extension.zip"

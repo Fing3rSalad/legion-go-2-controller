@@ -20,6 +20,7 @@ SOURCES = (
     "LICENSE.LEGIONGO2COMPANION",
     "LICENSE.VIBRATION-MIT",
     "button_keys.py",
+    "cpu_profile.py",
     "diagnostics.py",
     "fan_control.py",
     "fan_logic.py",
@@ -32,6 +33,7 @@ SOURCES = (
     "ogui_bridge.py",
     "ogui-extension/plugin.json",
     "ogui-extension/plugin.gd",
+    "ogui-extension/cpu_boost.gd",
     "package-lock.json",
     "package.json",
     "package_release.py",
@@ -88,7 +90,7 @@ def package():
     if not declared_version or declared_version[1] != extension_version:
         raise SystemExit("OpenGamepadUI manifest and script versions do not match.")
     with ZipFile(extension, "w", ZIP_DEFLATED) as archive:
-        for name in ("plugin.json", "plugin.gd"):
+        for name in ("plugin.json", "plugin.gd", "cpu_boost.gd"):
             archive.writestr(
                 ZipInfo(f"plugins/legion-gyro-ogui/{name}"),
                 read_source(extension_source / name),

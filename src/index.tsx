@@ -21,6 +21,7 @@ type PluginStatus = Status & ProfileStatus & {
   steamFilterScheduleFailed: boolean;
   fanHandoffPending: boolean;
   vibrationRevision: number;
+  cpuProfile: { disabled: boolean; error: boolean; pending?: boolean; scope: string | null; available: boolean };
   gyroDsu: {installed: boolean; enabled: boolean; blocked: boolean; running: boolean;
     rightAvailable: boolean; error: MessageKey | null} | null;
 };
@@ -33,6 +34,7 @@ const setMode = callable<[Mode],PluginStatus>("set_mode");
 const setButton = callable<[Button,string],PluginStatus>("set_button");
 const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
+const setCpuBoostDisabled = callable<[string | null, boolean],PluginStatus>("set_cpu_boost_disabled");
 const setGyroDsu = callable<[string | null, boolean, boolean],PluginStatus>("set_gyro_dsu");
 const controllerSides = ["left", "right"] as const;
 type ControllerBatteries = Partial<Record<typeof controllerSides[number], number>>;
@@ -41,7 +43,7 @@ const saveDiagnostic = callable<[], string>("save_diagnostic");
 const moduleLabels = {
   controller: "virtualController", gyro: "moduleGyro", dsu: "gyroDsu", buttons: "extraButtons",
   vibration: "vibration", fps: "fpsMouse", rgb: "moduleRgb", fan: "fanControl",
-  filter: "moduleFilter", profiles: "moduleProfiles",
+  filter: "moduleFilter", profiles: "moduleProfiles", cpu: "moduleCpuBoost",
 } satisfies Record<string, MessageKey>;
 type ModuleName = keyof typeof moduleLabels;
 const setModule = callable<[ModuleName, boolean], PluginStatus>("set_module");
@@ -160,6 +162,7 @@ function Modules({initial, onStatus, closeModal}: {
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
   const [savedLog, setSavedLog] = useState("");
+  const cpuHandoff = status.modules.cpu === false && (status.cpuProfile?.pending || status.cpuProfile?.error);
   const exportLog = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -171,7 +174,7 @@ function Modules({initial, onStatus, closeModal}: {
     finally {busy.current = false; setExporting(false);}
   };
   useEffect(() => {
-    if (pending || !status.fanHandoffPending) return;
+    if (pending || (!status.fanHandoffPending && !cpuHandoff)) return;
     let active = true;
     const timer = setInterval(() => {
       void getStatus(false).then(next => {
@@ -179,7 +182,7 @@ function Modules({initial, onStatus, closeModal}: {
       }).catch(() => undefined);
     }, 1000);
     return () => {active = false; clearInterval(timer);};
-  }, [pending, status.fanHandoffPending]);
+  }, [pending, status.fanHandoffPending, cpuHandoff]);
   const change = async (name: ModuleName, enabled: boolean) => {
     if (busy.current) return;
     busy.current = true;
@@ -205,6 +208,8 @@ function Modules({initial, onStatus, closeModal}: {
         {(Object.keys(moduleLabels) as ModuleName[]).map(name => {
           const supported = status.moduleAvailable[name] !== false;
           const description = name === "fan" && status.fanHandoffPending ? "fanHandoffPending" :
+            name === "cpu" && !status.modules.cpu && status.cpuProfile?.error ? "gameCpuFailed" :
+            name === "cpu" && !status.modules.cpu && status.cpuProfile?.pending ? "moduleCpuHandoff" :
             name === "filter" && status.steamFilterScheduleFailed && status.steamFilterState === "pending" ? "moduleFilterScheduleFailed" :
             name === "filter" && status.steamFilterState === "pending" ? "moduleFilterRestart" : undefined;
           return <PanelSectionRow key={name}>
@@ -492,6 +497,10 @@ function Content({syncWatchers, readCachedStatus}: {
   </PanelSectionRow>;
   const restartMessage = status?.oguiMessage &&
     <PanelSectionRow><div>{statusText(status.oguiMessage)}</div></PanelSectionRow>;
+  const oguiInstallButton = (oguiState === "missing" || oguiState === "update") &&
+    <PanelSectionRow><ButtonItem layout="below" disabled={busy || !statusConfirmed} onClick={() => invoke(installOgui)}>
+      {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
+    </ButtonItem></PanelSectionRow>;
   return <div ref={panel} style={{paddingTop:12}}>
     <ControllerBatteryRow t={t} locale={locale} visible={panelVisible}/>
     {filterPending && <PanelSection>
@@ -514,6 +523,18 @@ function Content({syncWatchers, readCachedStatus}: {
           onChange={enabled => invoke(() => setGameProfileEnabled(gameId, enabled))}/>
       </PanelSectionRow>
       {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
+    </PanelSection>}
+    {enabled("cpu") && <PanelSection>
+      <PanelSectionRow>
+        <ToggleField label={t("disableCpuBoost")} checked={status?.cpuProfile?.disabled ?? false}
+          description={status?.cpuProfile?.error ? t("gameCpuFailed") :
+            statusConfirmed && oguiState !== "ready" ? t("gameCpuOgui") : undefined}
+          disabled={inputsLocked || !status?.cpuProfile?.available}
+          onChange={disabled => invoke(() => setCpuBoostDisabled(status?.cpuProfile?.scope ?? null, disabled))}/>
+      </PanelSectionRow>
+      {!enabled("controller") && oguiInstallButton}
+      {!enabled("controller") && !filterPending && oguiState === "waiting" && restartSteamButton}
+      {!enabled("controller") && !filterPending && restartMessage}
     </PanelSection>}
     {enabled("controller") && <PanelSection title={t("virtualController")}>
       {oguiState === "ready" ? <PanelSectionRow>
@@ -538,10 +559,7 @@ function Content({syncWatchers, readCachedStatus}: {
           () => profileGame ? updateGameProfile(profileGame, "controller", fallbackController) : setController(fallbackController))}>
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
-      {(oguiState === "missing" || oguiState === "update") &&
-        <PanelSectionRow><ButtonItem layout="below" disabled={busy || !statusConfirmed} onClick={()=>invoke(installOgui)}>
-          {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
-        </ButtonItem></PanelSectionRow>}
+      {oguiInstallButton}
       {!filterPending && oguiState === "waiting" && restartSteamButton}
       {!filterPending && restartMessage}
       {!status?.gameId && status?.profileMessage && <PanelSectionRow>
@@ -637,7 +655,7 @@ function Content({syncWatchers, readCachedStatus}: {
         }}>{t("modules")}</ButtonItem>
       </PanelSectionRow>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.1.2</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.2.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

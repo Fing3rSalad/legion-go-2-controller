@@ -54,7 +54,7 @@ def read_hardware(path):
 
 def component_versions():
     versions = {}
-    for package in ("inputplumber", "opengamepadui", "decky-loader"):
+    for package in ("inputplumber", "opengamepadui", "powerstation", "decky-loader"):
         try:
             versions[package] = subprocess.check_output(
                 ["/usr/bin/rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", package],

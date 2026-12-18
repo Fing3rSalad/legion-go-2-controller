@@ -20,6 +20,9 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
             backend = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(backend)
         self.backend = backend
+        self.enterContext(patch.object(backend.cpu_profile, "read_cpu",
+                                      return_value=({"boost": True, "smt": True, "cores": 16}, 16)))
+        self.cpu_policy = {}
         self.plugin = p = backend.Plugin()
         (self.settings / "gyro-bias.json").touch()
         (self.settings / "gyro-selector.json").write_text(json.dumps({
@@ -35,7 +38,11 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
             return True
 
         async def ogui(action, *args):
-            if action in ("upgrade", "status"):
+            if action == "clear_cpu_policy":
+                return {}
+            if action == "cpu_policy":
+                self.cpu_policy = json.loads(args[0])
+            if action in ("upgrade", "status", "cpu_policy", "install"):
                 return {"state": "ready" if self.extension_ready else "waiting",
                         "preferred": "deck-uhid", "temporary": self.temporary}
             if action == "temporary":
@@ -60,6 +67,91 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
     async def stop_background_task(self):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
+
+    async def test_cpu_override_leaves_unconfigured_games_on_global_settings(self):
+        plugin = self.plugin
+        await plugin.set_active_game(744, "Game")
+        await plugin.set_game_profile_enabled(744, True)
+        self.assertNotIn("cpu", plugin.profiles["744"])
+        self.assertTrue((await plugin.set_cpu_boost_disabled("744", True))["cpuProfile"]["disabled"])
+        await plugin.update_game_profile(744, "desktop", "F2")
+        self.assertEqual(plugin.profiles["744"]["cpu"], {"boost": False})
+        self.assertEqual(self.cpu_policy["games"], {"744": False})
+        self.assertIsNone(self.cpu_policy["global"])
+        await plugin.set_active_game(800, "Unconfigured")
+        self.assertFalse(plugin._result()["cpuProfile"]["disabled"])
+        await plugin.set_active_game(744, "Game")
+        await plugin.set_game_profile_enabled(744, False)
+        self.assertEqual(self.cpu_policy["games"], {})
+
+    async def test_global_boost_preference_resumes_after_game_override(self):
+        plugin = self.plugin
+        self.assertFalse(plugin._result()["cpuProfile"]["disabled"])
+        self.assertTrue((await plugin.set_cpu_boost_disabled(None, True))["cpuProfile"]["disabled"])
+        self.assertIs(self.cpu_policy["global"], False)
+        await plugin.set_active_game(744, "Game")
+        await plugin.set_game_profile_enabled(744, True)
+        self.assertEqual(plugin._result()["cpuProfile"]["scope"], "744")
+        self.assertTrue((await plugin.set_cpu_boost_disabled(None, False))["cpuProfile"]["disabled"])
+        self.assertFalse((await plugin.set_cpu_boost_disabled("744", False))["cpuProfile"]["disabled"])
+        self.assertEqual(self.cpu_policy["games"], {"744": True})
+        self.assertTrue(json.loads(plugin.pref.read_text())["disableCpuBoost"])
+        await plugin.set_active_game(None, "", ambiguous=True)
+        self.assertEqual(self.cpu_policy["games"], {})
+        await plugin.set_active_game(None, "")
+        self.assertTrue(plugin._result()["cpuProfile"]["disabled"])
+        self.assertEqual(self.cpu_policy["games"], {"744": True})
+        await plugin.set_cpu_boost_disabled(None, False)
+        self.assertIsNone(self.cpu_policy["global"])
+
+    async def test_cpu_confirmation_refreshes_ogui_without_showing_an_error_while_pending(self):
+        plugin = self.plugin
+        ready = {"state": "ready", "preferred": "deck-uhid"}
+        plugin._cache_ogui({**ready, "cpu": {"pending": True, "error": True}})
+        self.assertFalse(plugin._result()["cpuProfile"]["error"])
+        self.assertLess(plugin.ogui_check_after, float("inf"))
+        plugin._cache_ogui({**ready, "cpu": {"pending": False, "error": True}})
+        self.assertTrue(plugin._result()["cpuProfile"]["error"])
+        self.assertLess(plugin.ogui_check_after, float("inf"))
+        plugin._cache_ogui({**ready, "cpu": {"pending": False, "error": False}})
+        self.assertFalse(plugin._result()["cpuProfile"]["error"])
+        self.assertEqual(plugin.ogui_check_after, float("inf"))
+
+    async def test_cpu_module_withdraws_global_and_game_policy_and_preserves_preferences(self):
+        plugin = self.plugin
+        await plugin.set_cpu_boost_disabled(None, True)
+        await plugin.set_active_game(744, "Game")
+        await plugin.set_game_profile_enabled(744, True)
+        await plugin.set_cpu_boost_disabled("744", False)
+        self.assertEqual(self.cpu_policy["games"], {"744": True})
+
+        status = await plugin.set_module("cpu", False)
+        self.assertFalse(status["modules"]["cpu"])
+        self.assertIsNone(self.cpu_policy["global"])
+        self.assertEqual(self.cpu_policy["games"], {})
+        self.assertIsNone(status["cpuProfile"]["scope"])
+        await plugin.set_cpu_boost_disabled(None, False)
+        await plugin.set_cpu_boost_disabled("744", True)
+        saved = json.loads(plugin.pref.read_text())
+        self.assertTrue(saved["disableCpuBoost"])
+        self.assertEqual(saved["profiles"]["744"]["cpu"], {"boost": True})
+        plugin._ogui_call.reset_mock()
+        await plugin.set_active_game(None, "")
+        self.assertNotIn("cpu_policy", [call.args[0] for call in plugin._ogui_call.await_args_list])
+
+        await plugin.set_module("cpu", True)
+        self.assertIs(self.cpu_policy["global"], False)
+        self.assertEqual(self.cpu_policy["games"], {"744": True})
+
+    async def test_cpu_module_can_install_ogui_without_the_controller_module(self):
+        plugin = self.plugin
+        await plugin.set_module("controller", False)
+        await plugin.install_ogui_extension()
+        plugin._ogui_call.assert_awaited_with("install")
+        await plugin.set_module("cpu", False)
+        calls = plugin._ogui_call.await_count
+        await plugin.install_ogui_extension()
+        self.assertEqual(plugin._ogui_call.await_count, calls)
 
     async def test_diagnostic_reports_live_target_and_individual_sensor_states(self):
         plugin = self.plugin

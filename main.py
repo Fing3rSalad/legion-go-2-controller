@@ -9,6 +9,7 @@ import platform
 import subprocess
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import decky
@@ -30,6 +31,7 @@ fan_logic = _load_sibling("fan_logic")
 fan_control = _load_sibling("fan_control")
 vibration = _load_sibling("vibration")
 game_profiles = _load_sibling("game_profiles")
+cpu_profile = _load_sibling("cpu_profile")
 gyro_dsu = _load_sibling("gyro_dsu")
 native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
@@ -38,7 +40,7 @@ power_button = _load_sibling("power_button")
 diagnostics = _load_sibling("diagnostics")
 
 MODES = game_profiles.MODES
-MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles")
+MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles", "cpu")
 
 class Plugin:
     async def _main(self):
@@ -59,6 +61,12 @@ class Plugin:
         self.mode = "native"
         self.buttons = {}
         self.profiles = {}
+        self.cpu_policy = None
+        self.cpu_owner = uuid.uuid4().hex
+        self.cpu_owner_start = cpu_profile.process_start()
+        self.cpu_publish_failed = False
+        self.cpu_retry_after = 0
+        self.global_boost_disabled = False
         self.modules = dict.fromkeys(MODULES, True)
         self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
         self.dsu = gyro_dsu.GyroDsu(self.dir / "gyro-dsu-installed", decky.logger)
@@ -88,7 +96,8 @@ class Plugin:
                 s = {}
             self.mode = game_profiles.gyro_mode(s.get("mode")) or self.mode
             self.buttons = button_keys.configured_keys(s.get("buttons"))
-            self.profiles = game_profiles.load(s.get("profiles"), button_keys)
+            self.profiles = game_profiles.load(s.get("profiles"), button_keys, cpu_profile.validate)
+            self.global_boost_disabled = s.get("disableCpuBoost") is True
             self.global_vibration = game_profiles.vibration_settings(s.get("vibration")) or {}
             self.global_dsu = s.get("dsu") is True
             modules = s.get("modules")
@@ -136,7 +145,7 @@ class Plugin:
         if not self.has_root:
             self.status = "error"
             self.message = "rootRequired"
-        if self.modules["controller"]:
+        if self.modules["controller"] or self.modules["cpu"]:
             await self._upgrade_ogui()
         await self._refresh_target()
         if self.has_root and any(Path("/run").joinpath(name).is_file() for name in
@@ -148,6 +157,7 @@ class Plugin:
         await self._refresh_gyro()
         await self._sync_dsu()
         await self._sync_vibration({})
+        await self._sync_cpu()
         self.watch = asyncio.create_task(self._supervise())
         self.rgb_watch = asyncio.create_task(self.rgb.watch()) if self.modules["rgb"] else None
         self.fan_watch = asyncio.create_task(self._watch_fan())
@@ -224,12 +234,14 @@ class Plugin:
         tmp = self.pref.with_suffix(".tmp")
         with open(tmp,"w") as f:
             json.dump({"mode": self.global_mode, "buttons": self.global_buttons, "vibration": self.global_vibration,
-                       "dsu": self.global_dsu, "profiles": self.profiles, "modules": self.modules}, f)
+                       "dsu": self.global_dsu, "profiles": self.profiles, "modules": self.modules,
+                       "disableCpuBoost": self.global_boost_disabled}, f)
         os.replace(tmp,self.pref)
 
     def _result(self):
         return {"modules": self.modules.copy(), "moduleAvailable": {
-                    "dsu": self.dsu_supported, "fan": self.fan.model_supported, "filter": self.steam_filter is not None},
+                    "dsu": self.dsu_supported, "fan": self.fan.model_supported, "filter": self.steam_filter is not None,
+                    "cpu": self.has_root},
                 "mode": self.mode, "state": self.status, "message": self.message,
                 "target": self.target, "targetName": self.target_name,
                 "buttons": self.buttons, "buttonsActive": self.buttons_active,
@@ -238,6 +250,11 @@ class Plugin:
                 "gameAmbiguous": self.game_ambiguous,
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
                 "profileMessage": self.profile_message,
+                "cpuProfile": {**self.ogui.get("cpu", {}), "disabled": self._desired_cpu_boost() is False,
+                               "scope": self._cpu_scope(), "available": self.has_root,
+                               "error": self.cpu_publish_failed or (
+                                   self.ogui.get("cpu", {}).get("error", False)
+                                   and not self.ogui.get("cpu", {}).get("pending", False))},
                 "vibrationRevision": self.vibration_revision,
                 "fanHandoffPending": self.fan.handoff_pending,
                 "gyroDsu": {**self.dsu.status(), "enabled": self.dsu_enabled,
@@ -287,6 +304,12 @@ class Plugin:
             elif name == "filter":
                 if self.steam_filter is not None:
                     await self._schedule_filter()
+            elif name == "cpu":
+                if enabled and not self.modules["controller"]:
+                    async with self.ogui_lock:
+                        self._check_ogui_after_session_change()
+                        await self._upgrade_ogui()
+                await self._sync_cpu()
             else:
                 if name == "profiles" and not enabled:
                     self.game_id, self.game_name, self.game_ambiguous = None, "", False
@@ -297,6 +320,8 @@ class Plugin:
                     async with self.gyro_test_lock:
                         self.gyro_reader = None
                 await self._sync_game_profile(force=True)
+                if name == "profiles":
+                    await self._sync_cpu()
                 self.reconnect.set()
         return self._result()
 
@@ -358,6 +383,7 @@ class Plugin:
             self.game_name = name[:160] if game and isinstance(name, str) else ""
             if changed:
                 await self._sync_game_profile(force=True)
+            await self._sync_cpu()
             self.reconnect.set()
         return self._result()
 
@@ -393,7 +419,7 @@ class Plugin:
                     candidate["buttons"][field] = value
             else:
                 return self._result()
-            updated = game_profiles.profile(candidate, button_keys)
+            updated = game_profiles.profile(candidate, button_keys, cpu_profile.validate)
             if updated is not None:
                 if updated != settings:
                     self._store_game_profile(game, updated)
@@ -413,6 +439,66 @@ class Plugin:
             else:
                 self.profiles[game] = previous
             raise
+
+    def _desired_cpu_boost(self):
+        if not self.modules["cpu"]:
+            return None
+        selected = self._active_profile()
+        cpu = selected.get("cpu") if selected is not None else None
+        if cpu is not None:
+            return cpu["boost"]
+        return False if self.global_boost_disabled else None
+
+    def _cpu_scope(self):
+        return self.game_id if self.modules["cpu"] and self._active_profile() is not None else None
+
+    async def set_cpu_boost_disabled(self, scope, disabled):
+        async with self.lock:
+            selected = self._active_profile()
+            current_scope = self._cpu_scope()
+            if (self.closing or not self.has_root or not self.modules["cpu"] or self.game_ambiguous
+                    or scope != current_scope or type(disabled) is not bool):
+                return self._result()
+            if selected is not None:
+                updated = {**selected, "cpu": {**selected.get("cpu", {}), "boost": not disabled}}
+                if updated != selected:
+                    self._store_game_profile(current_scope, updated)
+            elif disabled != self.global_boost_disabled:
+                previous = self.global_boost_disabled
+                self.global_boost_disabled = disabled
+                try:
+                    self._save()
+                except OSError:
+                    self.global_boost_disabled = previous
+                    raise
+            await self._sync_cpu()
+        return self._result()
+
+    async def _sync_cpu(self):
+        if self.closing or not self.has_root:
+            return
+        games = {}
+        if self.modules["cpu"] and self.modules["profiles"] and not self.game_ambiguous:
+            games = {app: profile["cpu"]["boost"] for app, profile in self.profiles.items()
+                     if profile.get("enabled", True) and "cpu" in profile}
+        global_override = self.modules["cpu"] and self.global_boost_disabled
+        policy = {"owner": os.getpid(), "owner_start": self.cpu_owner_start, "instance": self.cpu_owner,
+                  "global": False if global_override else None, "games": games}
+        if policy == self.cpu_policy:
+            return
+        try:
+            pending, recovery = await asyncio.to_thread(
+                cpu_profile.take_legacy_recovery, self.dir / "cpu-profile-recovery.json")
+            if self.cpu_policy is not None or games or global_override or recovery is not None:
+                async with self.ogui_lock:
+                    self._cache_ogui(await self._ogui_call("cpu_policy", json.dumps({**policy, "recover": recovery})))
+            pending.unlink(missing_ok=True)
+            self.cpu_policy = policy
+            self.cpu_publish_failed = False
+        except Exception as error:
+            self.cpu_publish_failed = True
+            self.cpu_retry_after = time.monotonic() + 15
+            decky.logger.warning("Transmission du réglage Boost à OGUI : %s", error)
 
     async def set_game_profile_enabled(self, app_id, enabled):
         game = game_profiles.app_id(app_id)
@@ -434,6 +520,7 @@ class Plugin:
                 else:
                     settings["enabled"] = False
             self._store_game_profile(game, settings)
+            await self._sync_cpu()
             await self._sync_game_profile(force=True)
         return self._result()
 
@@ -556,9 +643,11 @@ class Plugin:
         resumed = (offset is not None and self.ogui_suspend_offset is not None
                    and offset - self.ogui_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
         self.ogui_suspend_offset = offset
-        if self.modules["controller"] and (refresh_ogui is True or resumed):
+        cpu = self.ogui.get("cpu", {})
+        needs_ogui = self.modules["controller"] or self.modules["cpu"] or cpu.get("pending") or cpu.get("error")
+        if needs_ogui and (refresh_ogui is True or resumed):
             self._check_ogui_after_session_change()
-        if self.modules["controller"] and time.monotonic() >= self.ogui_check_after:
+        if needs_ogui and time.monotonic() >= self.ogui_check_after:
             async with self.ogui_lock:
                 if time.monotonic() >= self.ogui_check_after:
                     await self._refresh_ogui()
@@ -604,7 +693,7 @@ class Plugin:
         def read_optional(read):
             try:
                 return read()
-            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError, KeyError):
                 return None
 
         model = Path("/sys/class/dmi/id")
@@ -622,6 +711,10 @@ class Plugin:
             "profiles": {"current_app_id": self.game_id, "active": self.profile_active,
                          "multiple_games": self.game_ambiguous, "status": self.profile_message,
                          "saved_count": len(self.profiles)},
+            "cpu_profile": {**self.ogui.get("cpu", {}), "relay_failed": self.cpu_publish_failed,
+                            "requested_boost": self._desired_cpu_boost(),
+                            "global_boost_disabled": self.global_boost_disabled,
+                            "live": read_optional(cpu_profile.read_cpu)},
             "ogui": {key: self.ogui.get(key) for key in ("state", "preferred", "temporary", "version")},
             "gyro": {"active_mode": self.mode, "global_mode": self.global_mode, "status": self.status,
                      "message": self.message, "needs_restore": (self.dir / handle_gyro.RECOVERY_NAME).exists()},
@@ -723,8 +816,15 @@ class Plugin:
         if self.ogui_message == "restartRequested" and (status["state"] == "ready" or now >= self.ogui_load_until):
             self.ogui_message = ""
         # A newly started session may need a few checks before the extension responds.
-        self.ogui_check_after = (min(now + 2, self.ogui_load_until) if status["state"] == "waiting"
-                                 and now < self.ogui_load_until else float("inf"))
+        cpu = status.get("cpu", {})
+        if status["state"] == "waiting" and now < self.ogui_load_until:
+            self.ogui_check_after = min(now + 2, self.ogui_load_until)
+        elif cpu.get("pending"):
+            self.ogui_check_after = now + 1
+        elif cpu.get("error"):
+            self.ogui_check_after = now + 5
+        else:
+            self.ogui_check_after = float("inf")
 
     async def _refresh_ogui(self):
         try:
@@ -736,7 +836,7 @@ class Plugin:
 
     async def install_ogui_extension(self):
         async with self.ogui_lock:
-            if not self.modules["controller"]:
+            if not (self.modules["controller"] or self.modules["cpu"]):
                 return self._result()
             self.ogui_message = ""
             try:
@@ -1011,6 +1111,8 @@ class Plugin:
             async with self.lock:
                 if self.closing:
                     continue
+                if self.cpu_publish_failed and time.monotonic() >= self.cpu_retry_after:
+                    await self._sync_cpu()
                 settling = (self.proc is not None or self.scoped_controller or self.ogui.get("temporary")
                             or (self.dir / handle_gyro.RECOVERY_NAME).is_file()
                             or handle_gyro.JOURNAL.is_file())
@@ -1045,6 +1147,8 @@ class Plugin:
         submit = asyncio.get_running_loop().run_in_executor
         handoffs = {"Vérification de la désinstallation OGUI":
                     submit(None, ogui_bridge.schedule_removal, user, home)}
+        cpu_handoff = (asyncio.create_task(self._ogui_call("clear_cpu_policy", str(os.getpid()), self.cpu_owner))
+                       if getattr(self, "cpu_policy", None) is not None else None)
         if hasattr(self, "dsu"):
             handoffs["Arrêt du serveur DSU"] = submit(None, self.dsu.close)
             if self.dsu.installed:
@@ -1066,6 +1170,10 @@ class Plugin:
         for label, result in zip(handoffs, results):
             if isinstance(result, Exception):
                 decky.logger.warning("%s : %s", label, result)
+        if cpu_handoff is not None:
+            result, = await asyncio.gather(cpu_handoff, return_exceptions=True)
+            if isinstance(result, Exception):
+                decky.logger.warning("Restitution du Boost CPU à OGUI : %s", result)
         if power_button_watch is not None:
             await asyncio.gather(power_button_watch, return_exceptions=True)
         fan_watch = getattr(self, "fan_watch", None)

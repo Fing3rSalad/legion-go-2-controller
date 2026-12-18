@@ -24,6 +24,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | Feature | What it does |
 | :--- | :--- |
 | **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
+| **[CPU Boost](#cpu-boost)** | Disable CPU Boost globally or set it per game. Applied through the OpenGamepadUI extension. |
 | **[Gyro settings and tester](#controls)** | Choose Left, Right or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
 | **[DSU Gyro Server](#dsu-gyro-server)** | Share Legion Go 2 motion data with local apps that support DSU/Cemuhook. |
 | **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
@@ -32,7 +33,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
 | **[Fan control](#fan-control)** | Legion Go 2 only. Set a fixed speed, a shared curve, or separate curves for each firmware power mode. |
 | **[Double input fix](#hide-the-duplicate-generic-x-box-pad)** | Hide the duplicate **Generic X-Box pad** in Steam to prevent extra players or double inputs in local multiplayer. |
-| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, DSU toggle, button mappings and vibration settings per game. Global settings return when the game closes. |
+| **[Per-game profiles](#game-profiles)** | Save the virtual controller, gyro source, DSU toggle, button mappings, vibration and CPU settings per game. Global settings return when the game closes. |
 | **[Controller batteries](#controller-batteries)** | See the charge level of each detached controller when opening the panel. |
 | **[Diagnostic log](#diagnostic-log)** | Save a support report directly to Downloads from Modules. |
 
@@ -129,6 +130,14 @@ When several games are open, the plugin uses the global settings and pauses edit
 The **Vibration** section uses the same controls for global settings and game profiles. If a game profile is active, changes are saved immediately for that game. A game profile follows the global settings for controls you haven’t changed there. Any global vibration settings you set in Decky are reapplied at startup.
 
 When you close a game, the controllers may briefly vibrate as the plugin restores global vibration settings that differ from the game profile.
+
+## CPU Boost
+
+**Disable CPU Boost** appears above **Virtual Controller** and is off by default. It saves the global setting outside a game profile or the choice for the active game. The global setting resumes when the game closes and is reapplied at startup.
+
+CPU Boost control requires OpenGamepadUI extension **0.1.12**. After installing or updating the extension, use **Restart Steam** when prompted. The extension applies Boost changes without reapplying the TDP, SMT or active CPU core count.
+
+If another tool manages Boost, turn off **CPU Boost control** in **Modules** to release both global and game overrides. Your preferences are saved for when you re-enable the module, and the extension remains available for virtual controller selection.
 
 ## Compatibility and feedback
 

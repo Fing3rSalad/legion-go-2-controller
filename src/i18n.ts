@@ -7,6 +7,11 @@ const index = { en: 0, fr: 1, de: 2, es: 3 } as const;
 const catalog = {
   reapplyNativeGyro: ["Reapply gyro setting", "Réappliquer le réglage gyro", "Gyro-Einstellung erneut anwenden", "Volver a aplicar el ajuste del giroscopio"],
   useGameProfile: ["Use a game profile", "Utiliser un profil de jeu", "Spielprofil verwenden", "Usar un perfil de juego"],
+  disableCpuBoost: ["Disable CPU Boost", "Désactiver le Boost CPU", "CPU-Boost deaktivieren", "Desactivar CPU Boost"],
+  moduleCpuBoost: ["CPU Boost control", "Gestion du Boost CPU", "CPU-Boost-Steuerung", "Control de CPU Boost"],
+  moduleCpuHandoff: ["Returning CPU Boost control to OpenGamepadUI…", "Restitution du Boost CPU à OpenGamepadUI…", "CPU-Boost-Steuerung wird an OpenGamepadUI zurückgegeben …", "Devolviendo a OpenGamepadUI el control de CPU Boost…"],
+  gameCpuOgui: ["CPU Boost requires the OpenGamepadUI extension.", "Le Boost CPU nécessite l’extension OpenGamepadUI.", "Der CPU-Boost benötigt die OpenGamepadUI-Erweiterung.", "CPU Boost requiere la extensión de OpenGamepadUI."],
+  gameCpuFailed: ["PowerStation could not confirm CPU Boost. See the diagnostic log.", "PowerStation n’a pas confirmé l’état du Boost CPU. Consulte le journal de diagnostic.", "PowerStation konnte den CPU-Boost nicht bestätigen. Siehe Diagnoseprotokoll.", "PowerStation no pudo confirmar el estado de CPU Boost. Consulta el registro de diagnóstico."],
   gameProfileAmbiguous: [
     "Multiple games are running. Close the other games to edit controller settings.",
     "Plusieurs jeux sont ouverts. Ferme les autres jeux pour modifier les réglages de la manette.",

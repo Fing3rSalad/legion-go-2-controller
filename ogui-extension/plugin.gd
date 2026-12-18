@@ -1,7 +1,8 @@
 extends Plugin
 
 const PROTOCOL := 1
-const EXTENSION_VERSION := "0.1.8"
+const EXTENSION_VERSION := "0.1.12"
+const CpuBoost := preload("cpu_boost.gd")
 const PLUGIN_ID := "legion-gyro-ogui"
 const ARCHIVE := "user://plugins/legion-gyro-ogui.zip"
 const TARGET_JOURNAL := "user://plugins/legion-gyro-ogui-target.json"
@@ -22,6 +23,9 @@ var _fallback := ""
 var _original: Variant = null
 var _recorded_targets: Array = []
 var _composite_name := "Lenovo Legion Go 2"
+var _cpu := CpuBoost.new()
+var _last_suspend_offset := 0.0
+var _remove_at := 0
 
 
 func _ready() -> void:
@@ -40,6 +44,8 @@ func _ready() -> void:
 	if product_name and product_name.get_as_text().strip_edges() == "83E1":
 		_composite_name = "Lenovo Legion Go"
 	_session = Crypto.new().generate_random_bytes(16).hex_encode()
+	_cpu.setup(_directory, _launcher, _read_path, _write_path, get_tree())
+	_last_suspend_offset = _suspend_offset()
 	_recover_target()
 	_sync_startup_target.call_deferred()
 	var timer := Timer.new()
@@ -53,10 +59,18 @@ func _ready() -> void:
 
 func _poll() -> void:
 	if not FileAccess.file_exists(ARCHIVE):
+		var now := Time.get_ticks_msec()
+		if _remove_at == 0:
+			_remove_at = now + 60000
+		if not _cpu.release() and now < _remove_at:
+			return
 		_restore()
 		var loader := load("res://core/global/plugin_loader.tres") as PluginLoader
 		loader.unload_plugin.call_deferred(PLUGIN_ID)
 		return
+	var offset := _suspend_offset()
+	_cpu.poll(offset - _last_suspend_offset > 0.5)
+	_last_suspend_offset = offset
 	var request := _read_request()
 	var id: String = str(request.get("id", ""))
 	var target: Variant = request.get("target")
@@ -81,8 +95,16 @@ func _poll() -> void:
 		_write("status", {"version": PROTOCOL, "extension": EXTENSION_VERSION, "session": _session,
 			"tick": Time.get_unix_time_from_system(),
 			"preferred": preferred if preferred != null else "",
-			"temporary": _temporary})
+			"temporary": _temporary, "cpu": _cpu.status()})
 		_next_heartbeat = now + 1000
+
+
+func _exit_tree() -> void:
+	_cpu.release(true)
+
+
+func _suspend_offset() -> float:
+	return Time.get_unix_time_from_system() - Time.get_ticks_msec() / 1000.0
 
 
 func _apply(target: String) -> String:
@@ -263,9 +285,9 @@ func _read_request() -> Dictionary:
 	return _read_path(_directory.path_join("request.json"))
 
 
-func _read_path(path: String) -> Dictionary:
+func _read_path(path: String, max_bytes := 4096) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() > 4096:
+	if not file or file.get_length() > max_bytes:
 		return {}
 	var request: Variant = JSON.parse_string(file.get_as_text())
 	return request if request is Dictionary else {}

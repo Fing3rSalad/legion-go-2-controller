@@ -1,5 +1,6 @@
 """Install and exchange requests with the optional OGUI plugin as the session user."""
 import asyncio
+from contextlib import contextmanager
 import hashlib
 from io import BytesIO
 import json
@@ -18,6 +19,10 @@ PLUGIN_ID = "legion-gyro-ogui"
 TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
 PROTOCOL = 1
 PREVIOUS_EXTENSION_SHA256 = {
+    "4706af1aaf8ac21d8d3d4d2e0965975c88ff3a2164a1982dd5b12ed52c3e27c6",
+    "312694a92adaaed78a9b8c07584dd05a8c2f1d475d58b6de929cf965485946a4",
+    "28c1a4abe083058c0822d1513d9de473d6493b65a0e329249d54e2e150867398",
+    "61e7117ad8b1a328503c9c52bb702622aa7cc35475502db1b52c15224ee54ea4",
     "1ccc425540220303a62260fec576f238ae6c028ff98b95b8bb4be2ab056f8ed1",
     "7d1ee13db022393f63bca69e82c83e2a6abf36d06024974b51f2a9fff5444773",
     "4a08fc95f848f476318b918a64e1ec0741b289b80fd3ccc0daa75f47634577ca",
@@ -28,6 +33,7 @@ PREVIOUS_EXTENSION_SHA256 = {
     "3e779dbd6ee73d75bfed2cd7a68cb8668d389b3027211d5e30f427dc2864b7d6",
 }
 REQUEST_TTL = 5
+MAX_CPU_POLICY = 262144
 GAME_SESSION = "gamescope-session-plus@ogui-steam.service"
 
 
@@ -98,8 +104,13 @@ async def run_in_session(username, user_home, *command, input_data=None):
 
 
 async def call(username, user_home, action, *args):
+    payload = None
+    if action == "cpu_policy":
+        payload = args[0].encode("utf-8")
+        args = ()
     returncode, output, error = await run_in_session(
         username, user_home, "/usr/bin/python3", "-I", str(Path(__file__).resolve()), action, *args,
+        input_data=payload,
     )
     if returncode:
         if output:
@@ -134,8 +145,10 @@ class Bridge:
                 and heartbeat.get("extension") == version
                 and isinstance(tick, (int, float)) and 0 <= time.time() - tick < 4
                 and isinstance(heartbeat.get("session"), str) and heartbeat["session"]):
+            cpu = heartbeat.get("cpu")
             return {"state": "ready", "preferred": heartbeat.get("preferred", ""),
-                    "temporary": heartbeat.get("temporary", "")}
+                    "temporary": heartbeat.get("temporary", ""),
+                    "cpu": cpu if isinstance(cpu, dict) else {}}
         return {"state": "waiting", "preferred": ""}
 
     def install(self):
@@ -212,7 +225,7 @@ class Bridge:
             extracted.unlink()
         elif extracted.is_dir():
             shutil.rmtree(extracted)
-        for name in ("request.json", "reply.json", "status.json"):
+        for name in ("request.json", "reply.json", "status.json", "cpu-boost.json"):
             (self.runtime / name).unlink(missing_ok=True)
         if installed:
             print("Legion Go 2 OpenGamepadUI extension removed", flush=True)
@@ -226,6 +239,60 @@ class Bridge:
         if target and target not in TARGETS:
             raise RuntimeError("Type de manette non pris en charge.")
         return self._request(target, owner=int(owner), fallback=fallback if fallback in TARGETS else "")
+
+    def cpu_policy(self, payload):
+        if len(payload) > MAX_CPU_POLICY:
+            raise RuntimeError("Profil CPU trop volumineux.")
+        policy = json.loads(payload)
+        if not isinstance(policy, dict):
+            raise ValueError("Format du profil CPU invalide.")
+        recovery = policy.pop("recover", None)
+        policy["id"] = uuid.uuid4().hex
+        data = json.dumps(policy).encode()
+        if len(data) > MAX_CPU_POLICY:
+            raise RuntimeError("Profil CPU trop volumineux.")
+        self.runtime.mkdir(parents=True, exist_ok=True)
+        with self._cpu_lock():
+            recovery_path = self.runtime / "cpu-boost-recovery.json"
+            if type(recovery) is bool and not recovery_path.exists():
+                self._replace(recovery_path, json.dumps({"boost": recovery}).encode())
+            self._replace(self.runtime / "cpu-boost.json", data)
+        status = self.status()
+        if status["state"] == "ready":
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                status_cpu = self._read("status").get("cpu", {})
+                if isinstance(status_cpu, dict) and status_cpu.get("id") == policy["id"]:
+                    status["cpu"] = status_cpu
+                    break
+                time.sleep(0.1)
+            else:
+                status["cpu"] = {"pending": True}
+        return status
+
+    def clear_cpu_policy(self, owner, instance):
+        if not self.runtime.is_dir():
+            return {}
+        with self._cpu_lock():
+            path = self.runtime / "cpu-boost.json"
+            try:
+                policy = json.loads(path.read_bytes())
+            except FileNotFoundError:
+                return {}
+            if policy.get("owner") == int(owner) and policy.get("instance") == instance:
+                path.unlink(missing_ok=True)
+        return {}
+
+    @contextmanager
+    def _cpu_lock(self):
+        if os.name == "posix":
+            import fcntl
+
+            with (self.runtime / "cpu-policy.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                yield
+        else:
+            yield
 
     def _request(self, target, **extra):
         if self.status()["state"] != "ready":
@@ -278,10 +345,12 @@ if __name__ == "__main__":
                     Path(__file__).with_name(f"{PLUGIN_ID}.zip"))
     actions = {"status": bridge.status, "install": bridge.install, "select": bridge.select,
                "temporary": bridge.temporary,
+               "cpu_policy": lambda: bridge.cpu_policy(sys.stdin.buffer.read(MAX_CPU_POLICY + 1)),
+               "clear_cpu_policy": bridge.clear_cpu_policy,
                "upgrade": bridge.upgrade, "restart_steam": bridge.restart_steam,
                "open_steam_keyboard": bridge.open_steam_keyboard}
     try:
         print(json.dumps(actions[sys.argv[1]](*sys.argv[2:])))
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, ValueError) as error:
         print(json.dumps({"error": str(error)}))
         sys.exit(1)

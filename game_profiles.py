@@ -28,7 +28,7 @@ def app_id(value):
     return None
 
 
-def profile(value, button_keys):
+def profile(value, button_keys, cpu_validator=None):
     if not isinstance(value, dict):
         return None
     mode = gyro_mode(value.get("mode"))
@@ -54,16 +54,19 @@ def profile(value, button_keys):
         settings["vibration"] = vibration
     if type(value.get("dsu")) is bool:
         settings["dsu"] = value["dsu"]
+    cpu = cpu_validator(value.get("cpu")) if cpu_validator is not None else None
+    if cpu is not None:
+        settings["cpu"] = cpu
     if not enabled:
         settings["enabled"] = False
     return settings
 
 
-def load(values, button_keys):
+def load(values, button_keys, cpu_validator=None):
     result = {}
     if isinstance(values, dict):
         for key, value in values.items():
-            game, settings = app_id(key), profile(value, button_keys)
+            game, settings = app_id(key), profile(value, button_keys, cpu_validator)
             if game and settings:
                 result[game] = settings
     return result

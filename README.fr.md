@@ -22,6 +22,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | Fonction | Ce qu’elle permet |
 | :--- | :--- |
 | **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
+| **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu via l’extension OpenGamepadUI. |
 | **[Réglages et test du gyroscope](#installation)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
 | **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
@@ -30,7 +31,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
 | **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
-| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, le serveur DSU, les boutons et les vibrations par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
+| **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, le serveur DSU, les boutons, les vibrations et les réglages CPU par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 | **[Batterie des contrôleurs](#batterie-des-contrôleurs)** | Voir le niveau de charge de chaque manette détachée à l’ouverture du panneau. |
 | **[Journal de diagnostic](#journal-de-diagnostic)** | Enregistrer un rapport directement dans Téléchargements depuis Modules. |
 
@@ -56,7 +57,7 @@ Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les au
 
 ## Installation
 
-L’extension OpenGamepadUI facultative permet de choisir la manette virtuelle. Elle est retirée lors de la désinstallation de Legion Go 2 Controller dans Decky.
+L’extension OpenGamepadUI facultative permet de choisir la manette virtuelle et de gérer le Boost CPU. Elle est retirée lors de la désinstallation de Legion Go 2 Controller dans Decky.
 
 Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom dans Decky, puis installer le ZIP **Legion Go 2 Controller**. Le ZIP utilise le même dossier de réglages. Si l’extension OGUI a été retirée pendant la transition, utiliser **Installer l’extension OGUI** puis **Relancer Steam**.
 
@@ -85,6 +86,14 @@ Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et
 La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux modifiés dans Decky sont réappliqués au démarrage.
 
 À la fermeture du jeu, les manettes peuvent vibrer brièvement lorsque le plugin rétablit les réglages globaux de vibration s’ils diffèrent de ceux du profil du jeu.
+
+## Boost CPU
+
+L’interrupteur **Désactiver le Boost CPU** se trouve au-dessus de **Manette virtuelle** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
+
+Le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
+
+Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
 
 ## Batterie des contrôleurs
 
