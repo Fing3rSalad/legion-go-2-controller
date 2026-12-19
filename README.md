@@ -1,4 +1,4 @@
-# Legion Go 2 Controller
+![Legion Go 2 Controller — Decky plugin for Bazzite](docs/legion-go-2-controller-banner.png)
 
 [![Downloads on GitHub (latest release)](https://img.shields.io/github/downloads/Fing3rSalad/legion-go-2-controller/latest/total?label=Downloads%20%28latest%20release%29&logo=github)](https://github.com/Fing3rSalad/legion-go-2-controller/releases/latest)
 
