@@ -10,6 +10,7 @@ import { FanSection } from "./fan";
 import { VibrationSection, type VibrationField, type VibrationOverrides } from "./vibration";
 import { FpsMouseSection } from "./fps-mouse";
 import { watchActiveGame, type Button, type Controller } from "./game-profile";
+import { SettingsSection } from "./settings-section";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string;
@@ -35,6 +36,9 @@ const setButton = callable<[Button,string],PluginStatus>("set_button");
 const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const setCpuBoostDisabled = callable<[string | null, boolean],PluginStatus>("set_cpu_boost_disabled");
+type BatteryProtectionStatus = {enabled: boolean | null; failed: boolean};
+const getBatteryProtection = callable<[], BatteryProtectionStatus>("get_battery_protection");
+const setBatteryProtection = callable<[boolean], BatteryProtectionStatus>("set_battery_protection");
 const setGyroDsu = callable<[string | null, boolean, boolean],PluginStatus>("set_gyro_dsu");
 const controllerSides = ["left", "right"] as const;
 type ControllerBatteries = Partial<Record<typeof controllerSides[number], number>>;
@@ -60,6 +64,7 @@ const sliderSteps = {
   min: 0, step: 1, minimumDpadGranularity: 1,
   validValues: "steps" as const, notchTicksVisible: false, showValue: false,
 };
+const submenuDivider = {border: 0, borderTop: "1px solid rgba(255,255,255,0.12)", margin: "6px 16px"};
 const fallbackController: Controller = "deck-uhid";
 const oguiHelp: Record<OguiState, MessageKey | null> = {
   checking: "oguiChecking",
@@ -331,6 +336,53 @@ function ControllerBatteryRow({t, locale, visible}: {
   </div>;
 }
 
+function BatteryProtection({t, visible}: {t: (key: MessageKey) => string; visible: boolean}) {
+  const [status, setStatus] = useState<BatteryProtectionStatus>();
+  const [pending, setPending] = useState(false);
+  const applying = useRef(false);
+  const revision = useRef(0);
+  useEffect(() => {
+    if (!visible || applying.current) return;
+    const request = ++revision.current;
+    let active = true;
+    void getBatteryProtection().then(result => {
+      if (active && request === revision.current) setStatus(result);
+    }).catch(() => {
+      if (active && request === revision.current) setStatus({enabled: null, failed: true});
+    });
+    return () => {active = false;};
+  }, [visible]);
+
+  const change = async (enabled: boolean) => {
+    if (applying.current) return;
+    applying.current = true;
+    ++revision.current;
+    setPending(true);
+    try {
+      setStatus(await setBatteryProtection(enabled));
+    } catch {
+      setStatus({enabled: null, failed: true});
+    } finally {
+      applying.current = false;
+      setPending(false);
+    }
+  };
+
+  if (status?.enabled == null) {
+    if (status && !status.failed) return null;
+    return <PanelSectionRow>
+      <Field label={t("batteryProtection")} description={t(status?.failed ? "batteryProtectionFailed" : "detecting")}
+        focusable={false}/>
+    </PanelSectionRow>;
+  }
+  return <PanelSectionRow>
+    <ToggleField label={t("batteryProtection")}
+      description={t(status?.failed ? "batteryProtectionFailed" : "batteryProtectionLimit")}
+      checked={status.enabled} disabled={pending}
+      onChange={value => void change(value)}/>
+  </PanelSectionRow>;
+}
+
 function Content({syncWatchers, readCachedStatus}: {
   syncWatchers: (status: PluginStatus) => void;
   readCachedStatus: () => PluginStatus | undefined;
@@ -427,7 +479,11 @@ function Content({syncWatchers, readCachedStatus}: {
   const enabled = (name: ModuleName) => status?.modules[name] !== false;
   const gyroMode = status?.mode;
   const xbox = status?.target === "xbox-elite";
+  const hasControllerSettings = enabled("vibration") || enabled("fps") || enabled("rgb");
+  const showFan = enabled("fan") && status?.moduleAvailable?.fan !== false;
   const dsu = status?.gyroDsu;
+  const gyroEnabled = enabled("gyro");
+  const showGyroTest = gyroEnabled && !xbox;
   const gyroBlocked = xbox;
   const gyroConfirmation = ["nativeActive", "nativeRestored", "rightActive", "leftActive"]
     .includes(status?.message ?? "");
@@ -501,6 +557,7 @@ function Content({syncWatchers, readCachedStatus}: {
     <PanelSectionRow><ButtonItem layout="below" disabled={busy || !statusConfirmed} onClick={() => invoke(installOgui)}>
       {t(oguiState === "missing" ? "installOgui" : "updateOgui")}
     </ButtonItem></PanelSectionRow>;
+  const oguiRestartRequired = !filterPending && oguiState === "waiting";
   return <div ref={panel} style={{paddingTop:12}}>
     <ControllerBatteryRow t={t} locale={locale} visible={panelVisible}/>
     {filterPending && <PanelSection>
@@ -513,6 +570,12 @@ function Content({syncWatchers, readCachedStatus}: {
     {filterUnverified && <PanelSection>
       <PanelSectionRow><Field description={t("steamFilterUnverified")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
+    {(enabled("controller") || enabled("cpu")) &&
+      (oguiInstallButton || oguiRestartRequired || (!filterPending && restartMessage)) && <PanelSection>
+      {oguiInstallButton}
+      {oguiRestartRequired && restartSteamButton}
+      {!filterPending && restartMessage}
+    </PanelSection>}
     {enabled("profiles") && gameAmbiguous && <PanelSection>
       <PanelSectionRow><Field description={t("gameProfileAmbiguous")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
@@ -523,18 +586,6 @@ function Content({syncWatchers, readCachedStatus}: {
           onChange={enabled => invoke(() => setGameProfileEnabled(gameId, enabled))}/>
       </PanelSectionRow>
       {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
-    </PanelSection>}
-    {enabled("cpu") && <PanelSection>
-      <PanelSectionRow>
-        <ToggleField label={t("disableCpuBoost")} checked={status?.cpuProfile?.disabled ?? false}
-          description={status?.cpuProfile?.error ? t("gameCpuFailed") :
-            statusConfirmed && oguiState !== "ready" ? t("gameCpuOgui") : undefined}
-          disabled={inputsLocked || !status?.cpuProfile?.available}
-          onChange={disabled => invoke(() => setCpuBoostDisabled(status?.cpuProfile?.scope ?? null, disabled))}/>
-      </PanelSectionRow>
-      {!enabled("controller") && oguiInstallButton}
-      {!enabled("controller") && !filterPending && oguiState === "waiting" && restartSteamButton}
-      {!enabled("controller") && !filterPending && restartMessage}
     </PanelSection>}
     {enabled("controller") && <PanelSection title={t("virtualController")}>
       {oguiState === "ready" ? <PanelSectionRow>
@@ -559,60 +610,62 @@ function Content({syncWatchers, readCachedStatus}: {
           () => profileGame ? updateGameProfile(profileGame, "controller", fallbackController) : setController(fallbackController))}>
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
-      {oguiInstallButton}
-      {!filterPending && oguiState === "waiting" && restartSteamButton}
-      {!filterPending && restartMessage}
       {!status?.gameId && status?.profileMessage && <PanelSectionRow>
         <Field description={statusText(status.profileMessage)} focusable={false}/>
       </PanelSectionRow>}
     </PanelSection>}
-    {enabled("gyro") && <PanelSection title={t("gyro")}>
-      {!xbox && <PanelSectionRow>
-        <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
-          value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
-          notchLabels={gyroNotches} disabled={inputsLocked || gyroBlocked || !status}
-          bottomSeparator={gyroMessage || xbox ? "none" : "standard"}
-          onChange={value => {
-            const option = modes[value];
-            if (option && !inputsLocked && !gyroBlocked) {
-              setGyroPreview(option.data === gyroMode ? undefined : option.data);
-            }
-          }}
-        />
-      </PanelSectionRow>}
-      {gyroMessage && <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator="standard"/></PanelSectionRow>}
-      {xbox && <PanelSectionRow>
-        <Field description={t("xboxUnavailable")} focusable={false} bottomSeparator="standard"/>
-      </PanelSectionRow>}
-      {status && !gyroBlocked && status.mode !== "native" && status.state === "error" &&
-        <PanelSectionRow><ButtonItem layout="below" disabled={inputsLocked} onClick={()=>invoke(
-          () => profileGame ? updateGameProfile(profileGame, "mode", status.mode) : setMode(status.mode))}>{t("reapplyNativeGyro")}</ButtonItem></PanelSectionRow>}
-      {!xbox && <PanelSectionRow>
+    {(gyroEnabled || dsu) && <PanelSection title={gyroEnabled ? t("gyro") : undefined}>
+      {gyroEnabled && <>
+        {!xbox && <PanelSectionRow>
+          <SliderField {...sliderSteps} layout="below" max={modes.length - 1} notchCount={modes.length}
+            value={Math.max(0, modes.findIndex(option => option.data === (gyroPreview ?? gyroMode)))}
+            notchLabels={gyroNotches} disabled={inputsLocked || gyroBlocked || !status}
+            bottomSeparator="none"
+            onChange={value => {
+              const option = modes[value];
+              if (option && !inputsLocked && !gyroBlocked) {
+                setGyroPreview(option.data === gyroMode ? undefined : option.data);
+              }
+            }}
+          />
+        </PanelSectionRow>}
+        {gyroMessage && <PanelSectionRow><Field description={gyroMessage} focusable={false} bottomSeparator={dsu ? "none" : "standard"}/></PanelSectionRow>}
+        {xbox && <PanelSectionRow>
+          <Field description={t("xboxUnavailable")} focusable={false} bottomSeparator={dsu ? "none" : "standard"}/>
+        </PanelSectionRow>}
+        {status && !gyroBlocked && status.mode !== "native" && status.state === "error" &&
+          <PanelSectionRow><ButtonItem layout="below" disabled={inputsLocked} onClick={()=>invoke(
+            () => profileGame ? updateGameProfile(profileGame, "mode", status.mode) : setMode(status.mode))}>{t("reapplyNativeGyro")}</ButtonItem></PanelSectionRow>}
+      </>}
+      {dsu && <>
+        <PanelSectionRow>
+          <ToggleField label={t("gyroDsu")} description={t(dsuDescription)}
+            bottomSeparator={showGyroTest ? "none" : "standard"}
+            checked={!dsu.blocked && (dsu.enabled || dsuInstallOffered)} disabled={inputsLocked || dsu.blocked}
+            onChange={enabled => {
+              if (enabled && !dsu.installed) setDsuInstallScope(profileGame);
+              else {
+                setDsuInstallScope(undefined);
+                if (dsu.installed) void invoke(() => setGyroDsu(profileGame, enabled, false));
+              }
+            }}/>
+        </PanelSectionRow>
+        {dsuInstallOffered && <PanelSectionRow>
+          <ButtonItem layout="below" bottomSeparator={showGyroTest ? "none" : "standard"} disabled={inputsLocked}
+            onClick={() => void invoke(() => setGyroDsu(profileGame, true, true))}>
+            {t("gyroDsuInstall")}
+          </ButtonItem>
+        </PanelSectionRow>}
+        {dsu.error && <PanelSectionRow>
+          <Field description={t(dsu.error)} focusable={false} bottomSeparator={showGyroTest ? "none" : "standard"}/>
+        </PanelSectionRow>}
+      </>}
+      {showGyroTest && <PanelSectionRow>
         <ButtonItem layout="below" disabled={busy || !statusConfirmed}
           onClick={() => showModal(<GyroTest t={t} mode={gyroMode ?? "native"}/>)}>
           {t("gyroTestButton")}
         </ButtonItem>
       </PanelSectionRow>}
-    </PanelSection>}
-    {dsu && <PanelSection>
-      <PanelSectionRow>
-        <ToggleField label={t("gyroDsu")} description={t(dsuDescription)}
-          checked={!dsu.blocked && (dsu.enabled || dsuInstallOffered)} disabled={inputsLocked || dsu.blocked}
-          onChange={enabled => {
-            if (enabled && !dsu.installed) setDsuInstallScope(profileGame);
-            else {
-              setDsuInstallScope(undefined);
-              if (dsu.installed) void invoke(() => setGyroDsu(profileGame, enabled, false));
-            }
-          }}/>
-      </PanelSectionRow>
-      {dsuInstallOffered && <PanelSectionRow>
-        <ButtonItem layout="below" disabled={inputsLocked}
-          onClick={() => void invoke(() => setGyroDsu(profileGame, true, true))}>
-          {t("gyroDsuInstall")}
-        </ButtonItem>
-      </PanelSectionRow>}
-      {dsu?.error && <PanelSectionRow><Field description={t(dsu.error)} focusable={false}/></PanelSectionRow>}
     </PanelSection>}
     {enabled("buttons") && <PanelSection title={t("extraButtons")}>
       <PanelSectionRow>
@@ -621,7 +674,7 @@ function Content({syncWatchers, readCachedStatus}: {
           onChange={option=>applyButton("desktop",option.data)}/>
       </PanelSectionRow>
       <PanelSectionRow>
-        <DropdownItem label={t("page")} description={t("pageHelp")}
+        <DropdownItem label={t("page")}
           rgOptions={buttonActions} selectedOption={status?.buttons?.page ?? "default"} disabled={inputsLocked || !status}
           onChange={option=>applyButton("page",option.data)}/>
       </PanelSectionRow>
@@ -634,28 +687,53 @@ function Content({syncWatchers, readCachedStatus}: {
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
     </PanelSection>}
-    {enabled("vibration") && <VibrationSection t={t} gameId={profileGame} overrides={profileGame ? status?.gameProfile?.vibration : undefined}
-      hardwareRevision={status?.vibrationRevision}
-      disabled={inputsLocked || !status} onProfileChange={(game, field, value) => void invoke(
-        () => updateGameProfile(game, field, value))}/>}
-    {enabled("fps") && <FpsMouseSection t={t}/>}
-    {enabled("rgb") && <RgbSection t={t}/>}
-    {enabled("fan") && <FanSection t={t}/>}
+    {hasControllerSettings && <div style={{marginBlockStart: enabled("buttons") ? -18 : undefined}}>
+      <SettingsSection section="controllerSettings" title={t("controllerSettings")}>
+        {expanded => <>
+          {expanded && <>
+            {enabled("vibration") && <div style={{paddingBlockStart: 6}}>
+              <VibrationSection t={t} visible={panelVisible} gameId={profileGame}
+                overrides={profileGame ? status?.gameProfile?.vibration : undefined}
+                hardwareRevision={status?.vibrationRevision}
+                disabled={inputsLocked || !status} onProfileChange={(game, field, value) => void invoke(
+                  () => updateGameProfile(game, field, value))}/>
+            </div>}
+            {enabled("fps") && <FpsMouseSection t={t} visible={panelVisible}/>}
+          </>}
+          {enabled("rgb") && <RgbSection t={t} expanded={expanded} visible={expanded && panelVisible}/>}
+        </>}
+      </SettingsSection>
+    </div>}
+    {hasControllerSettings && <hr aria-hidden="true" style={submenuDivider}/>}
+    <SettingsSection section="systemSettings" title={t("systemSettings")}
+      collapsedDivider={<hr aria-hidden="true" style={submenuDivider}/>}>
+      {expanded => expanded && <PanelSection>
+        {enabled("cpu") && <PanelSectionRow>
+          <ToggleField label={t("disableCpuBoost")} checked={status?.cpuProfile?.disabled ?? false}
+            description={status?.cpuProfile?.error ? t("gameCpuFailed") :
+              statusConfirmed && oguiState !== "ready" ? t("gameCpuOgui") : undefined}
+            disabled={inputsLocked || !status?.cpuProfile?.available}
+            onChange={disabled => invoke(() => setCpuBoostDisabled(status?.cpuProfile?.scope ?? null, disabled))}/>
+        </PanelSectionRow>}
+        <BatteryProtection t={t} visible={panelVisible}/>
+        {showFan && <FanSection t={t} visible={panelVisible}/>}
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={!statusConfirmed || busy} onClick={() => {
+            if (status) showModal(<Modules initial={status} onStatus={next => {
+              statusRevision.current += 1;
+              setStatus(next);
+              syncWatchers(next);
+            }}/>);
+          }}>{t("modulesSelection")}</ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>}
+    </SettingsSection>
     {status?.fanHandoffPending && <PanelSection>
       <PanelSectionRow><Field description={t("fanHandoffPending")} focusable={false}/></PanelSectionRow>
     </PanelSection>}
-    <PanelSection title={t("modulesSelection")}>
+    <PanelSection>
       <PanelSectionRow>
-        <ButtonItem layout="below" disabled={!statusConfirmed || busy} onClick={() => {
-          if (status) showModal(<Modules initial={status} onStatus={next => {
-            statusRevision.current += 1;
-            setStatus(next);
-            syncWatchers(next);
-          }}/>);
-        }}>{t("modules")}</ButtonItem>
-      </PanelSectionRow>
-      <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.2.0</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.3.0</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

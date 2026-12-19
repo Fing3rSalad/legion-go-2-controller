@@ -7,7 +7,7 @@ type Status = { dpi: number | null; options: number[]; failed: boolean };
 const getDpi = callable<[], Status>("get_fps_dpi");
 const setDpi = callable<[number], Status>("set_fps_dpi");
 
-export function FpsMouseSection({t}: {t: (key: MessageKey) => string}) {
+export function FpsMouseSection({t, visible}: {t: (key: MessageKey) => string; visible: boolean}) {
   const [status, setStatus] = useState<Status>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -23,6 +23,7 @@ export function FpsMouseSection({t}: {t: (key: MessageKey) => string}) {
   };
 
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     let reading = false;
     const refresh = async () => {
@@ -50,7 +51,7 @@ export function FpsMouseSection({t}: {t: (key: MessageKey) => string}) {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [visible]);
 
   const apply = async (dpi: number) => {
     if (busy.current) return;
@@ -68,16 +69,15 @@ export function FpsMouseSection({t}: {t: (key: MessageKey) => string}) {
     }
   };
 
-  if (!status?.options.length && !failed) return null;
   return <PanelSection title={t("fpsMouse")}>
-    {status?.dpi != null && <PanelSectionRow>
+    {!!status?.options.length && status.dpi != null && <PanelSectionRow>
       <DropdownItem label={t("fpsMouseDpi")} description={t("fpsMouseHint")}
         rgOptions={status.options.map(data => ({label: `${data} DPI`, data}))}
         selectedOption={status.dpi} disabled={pending}
         onChange={({data}) => void apply(data)}/>
     </PanelSectionRow>}
-    {!!status?.options.length && status.dpi === null && !failed &&
-      <PanelSectionRow><Field description={t("fpsMouseWaiting")} focusable={false}/></PanelSectionRow>}
+    {(!status?.options.length || status.dpi == null) && !failed &&
+      <PanelSectionRow><Field description={t(status ? "fpsMouseWaiting" : "detecting")} focusable={false}/></PanelSectionRow>}
     {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
   </PanelSection>;
 }

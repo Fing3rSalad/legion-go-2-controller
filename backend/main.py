@@ -39,6 +39,9 @@ steam_controller_filter = _load_sibling("steam_controller_filter")
 power_button = _load_sibling("power_button")
 diagnostics = _load_sibling("diagnostics")
 
+_BATTERY_CHARGE_TYPES = Path("/sys/class/power_supply/BAT0/charge_types")
+_BATTERY_PRODUCT_VERSION = Path("/sys/class/dmi/id/product_version")
+
 MODES = game_profiles.MODES
 MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles", "cpu")
 
@@ -210,6 +213,58 @@ class Plugin:
             if not self.modules["fps"]:
                 return {"dpi": None, "options": [], "failed": True}
             return await asyncio.to_thread(self.fps_dpi.update, dpi)
+
+    @staticmethod
+    def _battery_protection(enabled=None):
+        def read_mode():
+            modes = _BATTERY_CHARGE_TYPES.read_text().split()
+            if not {"Standard", "Long_Life"}.issubset(mode.strip("[]") for mode in modes):
+                return None
+            selected = [mode for mode in modes if mode.startswith("[") and mode.endswith("]")]
+            if len(selected) != 1 or selected[0] not in {"[Fast]", "[Standard]", "[Long_Life]"}:
+                raise ValueError(f"Unexpected charge modes: {modes}")
+            return selected[0][1:-1]
+
+        try:
+            model = _BATTERY_PRODUCT_VERSION.read_text().upper().split()
+            mode = read_mode() if {"8ASP2", "8AHP2"}.intersection(model) else None
+        except FileNotFoundError:
+            mode = None
+        except (OSError, ValueError) as error:
+            decky.logger.warning("Could not read Lenovo battery charge mode: %s", error)
+            return {"enabled": None, "failed": True}
+
+        if mode is None:
+            return {"enabled": None, "failed": enabled is not None}
+        active = mode == "Long_Life"
+        if enabled is None or active == enabled:
+            return {"enabled": active, "failed": False}
+
+        target = "Long_Life" if enabled else "Standard"
+        try:
+            _BATTERY_CHARGE_TYPES.write_text(target + "\n")
+        except OSError as error:
+            decky.logger.warning("Could not set Lenovo battery charge mode to %s: %s", target, error)
+        try:
+            mode = read_mode()
+        except (OSError, ValueError) as error:
+            decky.logger.warning("Could not confirm Lenovo battery charge mode: %s", error)
+            return {"enabled": None, "failed": True}
+        if mode != target:
+            decky.logger.warning("Battery charge mode did not confirm %s: %s", target, mode)
+        return {"enabled": None if mode is None else mode == "Long_Life", "failed": mode != target}
+
+    async def get_battery_protection(self):
+        async with self.lock:
+            return await asyncio.to_thread(self._battery_protection)
+
+    async def set_battery_protection(self, enabled):
+        if type(enabled) is not bool:
+            raise ValueError("Battery protection requires a boolean")
+        async with self.lock:
+            if self.closing:
+                return {"enabled": None, "failed": True}
+            return await asyncio.to_thread(self._battery_protection, enabled)
 
     async def get_fan_status(self):
         return await asyncio.to_thread(self.fan.status)

@@ -23,6 +23,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | :--- | :--- |
 | **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
 | **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu via l’extension OpenGamepadUI. |
+| **[Protection de la batterie](#protection-de-la-batterie)** | Limiter la charge à 80 % grâce au mode de conservation Lenovo de la Legion Go 2. |
 | **[Réglages et test du gyroscope](#installation)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
 | **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
@@ -49,7 +50,7 @@ L’interface suit la langue de Steam. Le français, l’anglais, l’allemand e
 ## Prérequis
 
 - **Lenovo Legion Go 2** sous **Bazzite**.
-- **Support expérimental** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. La section Ventilateur est absente sur la Legion Go 1.
+- **Support expérimental** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. Le contrôle du ventilateur et la protection de la batterie sont disponibles sur la Legion Go 2.
 - **Decky Loader** et la configuration **InputPlumber** de Bazzite.
 - **OpenGamepadUI (OGUI)** pour changer de manette virtuelle. Installe l’extension OGUI facultative du plugin pour effectuer ce changement depuis Decky.
 
@@ -65,7 +66,7 @@ Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom d
 2. Dans les paramètres Decky, activer le mode développeur puis ouvrir l'onglet Développeur.
 3. Choisir Install Plugin from ZIP puis sélectionner l'archive entière (ne pas décompresser).
 4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Gauche, Droite et Les deux.
-5. Avec une cible Steam Deck ou DualSense Edge, choisir **Tester** dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Les deux** rétablit l’état d’origine des capteurs.
+5. Avec une cible Steam Deck ou DualSense Edge, sélectionner **Test gyroscope** sous la commande DSU, dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Les deux** rétablit l’état d’origine des capteurs.
 
 Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber continue de transmettre le mouvement à la manette virtuelle. Le choix global est réappliqué automatiquement au démarrage et le plugin attend le retour des manettes après une déconnexion.
 
@@ -75,11 +76,13 @@ Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. T
 
 Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu d’accès rapide de Steam. Pour lui donner son propre onglet, installe Quick Tab et épingle **Legion Go 2 Controller** depuis sa liste de plugins installés. [Quick Tab sur GitHub](https://github.com/moi952/decky-quick-tab)
 
+La page principale donne accès à la manette virtuelle, au gyroscope, au DSU et aux affectations des boutons supplémentaires. Déplie **Réglages des contrôleurs** pour accéder aux vibrations, au mode souris (FPS) et au RGB. Déplie **Réglages système** pour accéder au Boost CPU, à la protection de la batterie, au ventilateur et à la sélection des modules.
+
+Le bouton **Réglages système → Sélection des modules** permet de masquer et de désactiver des modules. Les réglages sont conservés pour une réactivation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Après avoir changé **Correction des commandes doublées**, utilise **Relancer Steam** si le bouton apparaît.
+
 ## Profils par jeu
 
-Le bouton **Modules**, en bas du panneau, permet de masquer et de désactiver chaque fonctionnalité. Les réglages sont conservés pour une réactivation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Après avoir changé **Correction des commandes doublées**, utilise **Relancer Steam** si le bouton apparaît.
-
-Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB et de ventilation restent globaux.
+Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB, de ventilation et de protection de la batterie restent globaux.
 
 Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
 
@@ -89,11 +92,11 @@ La section **Vibrations** présente les mêmes commandes pour les réglages glob
 
 ## Boost CPU
 
-L’interrupteur **Désactiver le Boost CPU** se trouve au-dessus de **Manette virtuelle** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
+L’interrupteur **Désactiver le Boost CPU** se trouve dans **Réglages système** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
 
 Le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
 
-Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
+Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Réglages système → Sélection des modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
 
 ## Batterie des contrôleurs
 
@@ -101,7 +104,7 @@ En haut du panneau, **Batterie des contrôleurs** affiche un dessin et le niveau
 
 ## Journal de diagnostic
 
-En bas de **Modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
+Dans **Réglages système → Sélection des modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
 
 ## Boutons supplémentaires
 
@@ -150,9 +153,15 @@ Après désinstallation, relance Steam pour retirer les entrées ajoutées par l
 
 ## Ventilateur
 
-Le contrôle du ventilateur est désactivé par défaut. Dans **Ventilateur → Contrôle du ventilateur → Réglages**, choisis une vitesse fixe, une courbe commune ou une courbe pour chacun des quatre modes de puissance du micrologiciel. Les courbes peuvent fonctionner par paliers ou par interpolation, avec ou sans lissage. Sélectionne **Appliquer** pour enregistrer. Utilise un seul outil de ventilation à la fois.
+Le contrôle du ventilateur est désactivé par défaut. Dans **Réglages système**, active **Contrôle du ventilateur**, puis ouvre **Réglages** pour choisir une vitesse fixe, une courbe commune ou une courbe pour chacun des quatre modes de puissance du micrologiciel. Les courbes peuvent fonctionner par paliers ou par interpolation, avec ou sans lissage. Sélectionne **Appliquer** pour enregistrer. Utilise un seul outil de ventilation à la fois.
 
 Désactiver l’interrupteur rend le contrôle au micrologiciel. Une tâche temporaire lui rend aussi la main quand Decky arrête le plugin lors d’une désinstallation, d’une mise à jour ou d’un arrêt normal.
+
+## Protection de la batterie
+
+Sur une Legion Go 2 équipée d’un pilote Lenovo compatible, ouvre **Réglages système → Protection de la batterie**. L’interrupteur active le mode de conservation du micrologiciel. Lors du test, la charge s’est arrêtée à 80 % avec le chargeur branché. Si tu branches le chargeur près de 80 %, la batterie peut rester en attente jusqu’à ce que sa charge baisse davantage.
+
+Désactive l’interrupteur pour reprendre la charge standard au-delà de 80 %. Le réglage est global et sa persistance a été vérifiée après un redémarrage. Le micrologiciel conserve le mode choisi en cas de désinstallation du plugin.
 
 ## Dépannage
 

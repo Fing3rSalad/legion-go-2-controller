@@ -15,8 +15,9 @@ const getStatus = callable<[], Status>("get_vibration_status");
 const setSetting = callable<["intensity" | "touchpad", Level | boolean], Status>("set_vibration_setting");
 const testVibration = callable<[], Status>("test_vibration");
 
-export function VibrationSection({t, gameId, overrides, hardwareRevision, disabled, onProfileChange}: {
+export function VibrationSection({t, visible, gameId, overrides, hardwareRevision, disabled, onProfileChange}: {
   t: (key: MessageKey) => string;
+  visible: boolean;
   gameId: string | null;
   overrides?: VibrationOverrides;
   hardwareRevision?: number;
@@ -32,6 +33,7 @@ export function VibrationSection({t, gameId, overrides, hardwareRevision, disabl
   const overrideTouchpad = overrides?.touchpad;
 
   useEffect(() => {
+    if (!visible) return;
     let active = true;
     const refresh = async () => {
       if (busy.current) return;
@@ -50,7 +52,7 @@ export function VibrationSection({t, gameId, overrides, hardwareRevision, disabl
     void refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => { active = false; document.removeEventListener("visibilitychange", onVisible); };
-  }, [gameId, overrideIntensity, overrideTouchpad, hardwareRevision]);
+  }, [visible, gameId, overrideIntensity, overrideTouchpad, hardwareRevision]);
 
   const apply = async (action: () => Promise<Status>) => {
     if (busy.current) return;
@@ -70,14 +72,20 @@ export function VibrationSection({t, gameId, overrides, hardwareRevision, disabl
     }
   };
 
-  if ((!status && !failure) || (status?.intensity === null && status.touchpad === null && !failure)) return null;
+  if (!failure && (!status || (status.intensity === null && status.touchpad === null))) {
+    return <PanelSection title={t("vibration")}>
+      <PanelSectionRow>
+        <Field description={t(status ? "vibrationUnavailable" : "detecting")} focusable={false}/>
+      </PanelSectionRow>
+    </PanelSection>;
+  }
 
   const intensityOptions =
     Object.entries(levels).map(([data, key]) => ({label: t(key), data: data as Level}));
 
   return <PanelSection title={t("vibration")}>
     {status?.intensity != null && <PanelSectionRow>
-      <DropdownItem label={t("vibrationIntensity")}
+      <DropdownItem label={t("vibrationIntensity")} bottomSeparator="none"
         rgOptions={intensityOptions}
         selectedOption={overrideIntensity ?? status.intensity} disabled={pending || disabled}
         onChange={({data}) => {
@@ -86,7 +94,8 @@ export function VibrationSection({t, gameId, overrides, hardwareRevision, disabl
         }}/>
     </PanelSectionRow>}
     {status?.intensity != null && <PanelSectionRow>
-      <ButtonItem layout="below" disabled={pending || disabled || !status.canTest} onClick={() => void apply(testVibration)}>
+      <ButtonItem layout="below" bottomSeparator="none" disabled={pending || disabled || !status.canTest}
+        onClick={() => void apply(testVibration)}>
         {t("vibrationTest")}
       </ButtonItem>
     </PanelSectionRow>}

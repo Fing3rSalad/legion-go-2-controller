@@ -25,6 +25,7 @@ Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Qu
 | :--- | :--- |
 | **[Virtual controller](#controls)** | Switch between Xbox One Elite, DualSense Edge and Steam Deck via the optional OpenGamepadUI extension. |
 | **[CPU Boost](#cpu-boost)** | Disable CPU Boost globally or set it per game. Applied through the OpenGamepadUI extension. |
+| **[Battery protection](#battery-protection)** | Limit charging to 80% using the Lenovo Legion Go 2 conservation mode. |
 | **[Gyro settings and tester](#controls)** | Choose Left, Right or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
 | **[DSU Gyro Server](#dsu-gyro-server)** | Share Legion Go 2 motion data with local apps that support DSU/Cemuhook. |
 | **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
@@ -49,7 +50,7 @@ These settings were tested in **Roboquest** on the Legion Go 2. Decky selects th
 ## Requirements
 
 - **Lenovo Legion Go 2** running **Bazzite**.
-- **Experimental support** for the **Lenovo Legion Go 1** running **Bazzite** with **Legion Go 2 controllers**. The Fan section is unavailable on the Legion Go 1.
+- **Experimental support** for the **Lenovo Legion Go 1** running **Bazzite** with **Legion Go 2 controllers**. Fan control and battery protection are available on the Legion Go 2.
 - **Decky Loader** and Bazzite’s **InputPlumber** setup.
 - **OpenGamepadUI (OGUI)** for virtual controller switching. Install the plugin’s optional OGUI extension to switch controllers from Decky.
 
@@ -72,11 +73,13 @@ By default, open **Legion Go 2 Controller** from the **Decky** tab in Steam’s 
 
 ## Controls
 
-Open **Modules** at the bottom of the panel to hide and disable individual features. Your settings are retained for re-enabling a module. Disabling **Per-game profiles** immediately restores the enabled modules’ global settings. Disabling **Fan control** returns control to the firmware. After toggling **Double input fix**, use **Restart Steam** when prompted to apply the change.
+The main panel keeps the virtual controller, gyroscope, DSU toggle and additional button mappings within reach. Expand **Controller settings** for vibration, FPS mouse mode and joystick RGB. Expand **System settings** for CPU Boost, battery protection, fan control and module selection.
+
+Open **System settings → Module selection** to hide and disable individual modules. Your settings are retained for re-enabling a module. Disabling **Per-game profiles** immediately restores the enabled modules’ global settings. Disabling **Fan control** returns control to the firmware. After toggling **Double input fix**, use **Restart Steam** when prompted to apply the change.
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Left, Right and Both. **Both** restores the original Lenovo driver settings. InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
-- **Test gyroscopes** is available through **Gyroscope → Test** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
+- **Gyroscope test** sits under the DSU control in **Gyroscope** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
 - **Additional buttons** includes Desktop and Page on the left controller and M1 and M2 on the right. All four can send F1–F12, Insert, End, Esc, Tab, Enter, left/right/middle mouse clicks, or open the Steam on-screen keyboard in-game. Page opens OGUI by default. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 - **Vibration** exposes the Lenovo driver’s controller intensity and a separate switch for touchpad haptics. **Test vibration** sends a short effect to the physical controller if controller vibration is enabled.
@@ -94,7 +97,7 @@ At the top of the panel, **Controller batteries** shows a drawing and the remain
 
 ## Diagnostic log
 
-At the bottom of **Modules**, choose **Save log to Downloads** to create a diagnostic text file you can attach to a GitHub issue. It includes system and driver versions, the active virtual controller, physical gyro states, DSU status, the Steam controller filter, fan control ownership, and recent plugin messages.
+Open **System settings → Module selection** and choose **Save log to Downloads** to create a diagnostic text file you can attach to a GitHub issue. It includes system and driver versions, the active virtual controller, physical gyro states, DSU status, the Steam controller filter, fan control ownership, and recent plugin messages.
 
 ## DSU Gyro Server
 
@@ -117,13 +120,13 @@ After uninstalling, restart Steam to remove the filter entries added by the plug
 
 ## Fan control
 
-Fan control is off by default. From **Fan → Fan control → Fan settings**, choose a fixed speed or edit a shared curve or separate curves for the four firmware power modes. Curve settings include stepped or interpolated speeds and smoothing. Select **Apply** to save changes. Use one fan-control utility at a time.
+Fan control is off by default. In **System settings**, turn on **Fan control** and open **Fan settings**. There, choose a fixed speed or edit a shared curve or separate curves for the four firmware power modes. Curve settings include stepped or interpolated speeds and smoothing. Select **Apply** to save changes. Use one fan-control utility at a time.
 
 Turning the switch off returns control to the firmware. A temporary task also returns control to the firmware when Decky stops the plugin during uninstall, an update or a normal shutdown.
 
 ## Game profiles
 
-Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro, DSU toggle or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB and fan settings are global.
+Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro, DSU toggle or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB, fan and battery protection settings are global.
 
 When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
 
@@ -133,11 +136,17 @@ When you close a game, the controllers may briefly vibrate as the plugin restore
 
 ## CPU Boost
 
-**Disable CPU Boost** appears above **Virtual Controller** and is off by default. It saves the global setting outside a game profile or the choice for the active game. The global setting resumes when the game closes and is reapplied at startup.
+**Disable CPU Boost** appears in **System settings** and is off by default. It saves the global setting outside a game profile or the choice for the active game. The global setting resumes when the game closes and is reapplied at startup.
 
 CPU Boost control requires OpenGamepadUI extension **0.1.12**. After installing or updating the extension, use **Restart Steam** when prompted. The extension applies Boost changes without reapplying the TDP, SMT or active CPU core count.
 
-If another tool manages Boost, turn off **CPU Boost control** in **Modules** to release both global and game overrides. Your preferences are saved for when you re-enable the module, and the extension remains available for virtual controller selection.
+If another tool manages Boost, turn off **CPU Boost control** in **System settings → Module selection** to release both global and game overrides. Your preferences are saved for when you re-enable the module, and the extension remains available for virtual controller selection.
+
+## Battery protection
+
+Open **System settings → Battery protection** on a Legion Go 2 with Lenovo charge-mode support. The switch enables the firmware’s conservation mode. In testing, charging stopped at 80% with the charger connected. Connecting the charger near 80% can leave the battery idle until its charge falls further.
+
+Turn the switch off to allow standard charging above 80%. The setting is global and persisted across a reboot in testing. The firmware retains the selected mode if you uninstall the plugin.
 
 ## Compatibility and feedback
 

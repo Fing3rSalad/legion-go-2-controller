@@ -75,29 +75,34 @@ async function setRgb(changes: RgbChanges): Promise<RgbStatus> {
   }
 }
 
-export function RgbSection({t}: {t: (key: MessageKey) => string}) {
+export function RgbSection({t, expanded, visible}: {
+  t: (key: MessageKey) => string; expanded: boolean; visible: boolean;
+}) {
   const [status, setStatus] = useState<RgbStatus>();
   const [draft, setDraft] = useState<RgbChanges>({});
   const [applying, setApplying] = useState<RgbChanges>();
   const [failure, setFailure] = useState<"read" | "action">();
 
   useEffect(() => {
-    if (applying) return;
+    if (!visible || applying) return;
     let active = true;
-    const refresh = () => {
-      void readRgb().then(value => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const value = await readRgb();
         if (active) {
           setStatus(value);
           setFailure(previous => previous === "read" ? undefined : previous);
         }
-      }).catch(() => {
+      } catch {
         if (active) setFailure(previous => previous ?? "read");
-      });
+      } finally {
+        if (active) timer = setTimeout(refresh, 2000);
+      }
     };
-    refresh();
-    const timer = setInterval(refresh, 2000);
-    return () => {active = false; clearInterval(timer);};
-  }, [applying]);
+    void refresh();
+    return () => {active = false; clearTimeout(timer);};
+  }, [visible, applying]);
 
   useEffect(() => {
     if (applying || !Object.keys(draft).length) return;
@@ -113,6 +118,9 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
     return () => clearTimeout(timer);
   }, [applying, draft]);
 
+  // Keep the edit queue alive while collapsed, with no controls in Steam's focus tree.
+  if (!expanded) return null;
+
   const current = {...status, ...applying, ...draft};
   const edit = (changes: RgbChanges) => setDraft(previous => ({...previous, ...changes}));
   const changeEffect = (effect: RgbEffect) => setDraft(previous => {
@@ -122,7 +130,7 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
     return next;
   });
   const speedSlider = <PanelSectionRow>
-    <SliderField label={t("rgbSpeed")} layout="below" min={0} max={100} step={2}
+    <SliderField bottomSeparator="none" label={t("rgbSpeed")} layout="below" min={0} max={100} step={2}
       value={current.speed ?? 0} showValue={false} disabled={status?.speed === undefined}
       onChange={value => edit({speed: Math.round(value)})}/>
   </PanelSectionRow>;
@@ -130,18 +138,18 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
   return <PanelSection title={t("joystickRgb")}>
     {status?.available ? <>
       <PanelSectionRow>
-        <ToggleField label={t("rgbLighting")} checked={current.enabled ?? false}
+        <ToggleField bottomSeparator="none" label={t("rgbLighting")} checked={current.enabled ?? false}
           onChange={enabled => edit({enabled})}/>
       </PanelSectionRow>
       <PanelSectionRow>
-        <DropdownItem label={t("rgbEffect")} selectedOption={current.effect}
+        <DropdownItem bottomSeparator="none" label={t("rgbEffect")} selectedOption={current.effect}
           rgOptions={RGB_EFFECTS.map(effect => ({data:effect, label:t(effectLabels[effect])}))}
           onChange={option => changeEffect(option.data)}/>
       </PanelSectionRow>
       {hasColor(current.effect) && <PanelSectionRow>
         <div className="legion-go-2-hue">
           <style>{hueStyle}</style>
-          <SliderField layout="below" min={0} max={STEAM_HUE_MAX} step={1}
+          <SliderField bottomSeparator="none" layout="below" min={0} max={STEAM_HUE_MAX} step={1}
             minimumDpadGranularity={5} value={Math.min(hue, STEAM_HUE_MAX)} showValue={false}
             disabled={current.colorAvailable === false}
             label={<span>{t("rgbColor")} <span aria-hidden="true" style={{
@@ -153,14 +161,14 @@ export function RgbSection({t}: {t: (key: MessageKey) => string}) {
       </PanelSectionRow>}
       {!hasColor(current.effect) && hasSpeed(current.effect) && speedSlider}
       <PanelSectionRow>
-        <SliderField label={t("rgbBrightness")} layout="below" min={0} max={100} step={1}
+        <SliderField bottomSeparator="none" label={t("rgbBrightness")} layout="below" min={0} max={100} step={1}
           minimumDpadGranularity={5} value={current.brightness ?? 0} showValue={true}
           valueSuffix="%" onChange={value => edit({brightness: Math.round(value)})}/>
       </PanelSectionRow>
       {current.effect === "breathe" && speedSlider}
     </> : <PanelSectionRow>
-      <Field description={t(status ? "rgbUnavailable" : "detecting")} focusable={false}/>
+      <Field bottomSeparator="none" description={t(status ? "rgbUnavailable" : "detecting")} focusable={false}/>
     </PanelSectionRow>}
-    {failure && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
+    {failure && <PanelSectionRow><Field bottomSeparator="none" description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
   </PanelSection>;
 }

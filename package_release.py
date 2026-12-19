@@ -58,6 +58,7 @@ SOURCES = (
     "src/i18n.ts",
     "src/index.tsx",
     "src/rgb.tsx",
+    "src/settings-section.tsx",
     "src/steam-rgb.ts",
     "src/vibration.tsx",
     "tsconfig.json",

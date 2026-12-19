@@ -45,45 +45,63 @@ function FanMessage({t, status}: {t: Translate; status?: FanStatus}) {
   return message ? <PanelSectionRow><Field description={t(message)} focusable={false}/></PanelSectionRow> : null;
 }
 
-export function FanSection({t}: {t: Translate}) {
+export function FanSection({t, visible}: {t: Translate; visible: boolean}) {
   const [status, setStatus] = useState<FanStatus>();
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState(false);
+  const [failure, setFailure] = useState<"read" | "action">();
+  const busy = useRef(false);
+  const revision = useRef(0);
   useEffect(() => {
+    if (!visible || pending) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      const request = revision.current;
+      let retry = false;
       try {
         const result = await getStatus();
-        if (active) {
+        if (active && request === revision.current) {
           setStatus(result);
-          if (result.enabled || result.releasing) timer = setTimeout(refresh, 3000);
+          setFailure(previous => previous === "read" ? undefined : previous);
+          retry = result.enabled || result.releasing;
         }
       } catch {
-        if (active) setFailure(true);
+        if (active && request === revision.current) {
+          setFailure(previous => previous ?? "read");
+          retry = true;
+        }
+      } finally {
+        if (active && !busy.current && request === revision.current && retry) timer = setTimeout(refresh, 3000);
       }
     };
-    if (!pending) void refresh();
-    return () => { active = false; clearTimeout(timer); };
-  }, [pending]);
+    void refresh();
+    return () => {active = false; clearTimeout(timer);};
+  }, [visible, pending]);
 
   const toggle = async (enabled: boolean) => {
+    if (busy.current) return;
+    busy.current = true;
+    ++revision.current;
     setPending(true);
     try {
       const result = await setSettings({enabled});
       setStatus(result);
-      setFailure(result.failed);
+      setFailure(result.failed ? "action" : undefined);
     } catch {
-      setFailure(true);
+      setFailure("action");
     } finally {
+      busy.current = false;
       setPending(false);
     }
   };
-  if ((!status && !failure) || status?.modelSupported === false) return null;
+  if ((!status && !failure) || status?.modelSupported === false) {
+    return <PanelSectionRow><Field description={t(status ? "fanUnavailable" : "detecting")} focusable={false}/></PanelSectionRow>;
+  }
 
-  return <PanelSection title={t("fan")}>
+  return <>
     <PanelSectionRow>
-      <ToggleField label={t("fanControl")} checked={status?.enabled ?? false} disabled={!status?.available || pending}
+      <ToggleField label={t("fanControl")} bottomSeparator={status?.enabled ? "none" : "standard"}
+        checked={status?.enabled ?? false} disabled={!status?.available || pending}
         description={status && !status.available ? t("fanUnavailable") : undefined}
         onChange={enabled => void toggle(enabled)}/>
     </PanelSectionRow>
@@ -95,7 +113,7 @@ export function FanSection({t}: {t: Translate}) {
     </PanelSectionRow>}
     <FanMessage t={t} status={status}/>
     {failure && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
-  </PanelSection>;
+  </>;
 }
 
 const GRAPH_WIDTH = 300;
