@@ -57,7 +57,7 @@ const controllers: {label: string; short: string; data: Controller; icon: string
   {label:"Steam Deck", short:"Deck", data:"deck-uhid", icon:"steam_deck.svg"},
 ];
 // Steam renders the notch label as a React child. Decky's type only declares text.
-const IconSliderField = SliderField as ComponentType<Omit<ComponentProps<typeof SliderField>, "notchLabels"> & {
+const LabeledSliderField = SliderField as ComponentType<Omit<ComponentProps<typeof SliderField>, "notchLabels"> & {
   notchLabels: {notchIndex: number; value: number; label: ReactNode}[];
 }>;
 const sliderSteps = {
@@ -79,6 +79,13 @@ const modes: {label: MessageKey; data: Mode}[] = [
   {label:"right", data:"right"},
   {label:"both", data:"native"},
 ];
+let lastSelectedButton: Button = "desktop";
+const remappableButtons = [
+  {id: "desktop", label: "Desktop", position: "buttonUpper"},
+  {id: "page", label: "Page", position: "buttonLower"},
+  {id: "m1", label: "M1", position: "buttonUpper"},
+  {id: "m2", label: "M2", position: "buttonLower"},
+] as const;
 const functionKeys = Array.from({length:12}, (_value,index) => ({label:`F${index+1}`, data:`F${index+1}`}));
 
 function LegionGoIcon() {
@@ -396,7 +403,9 @@ function Content({syncWatchers, readCachedStatus}: {
   const [failure,setFailure] = useState<"read" | "action">();
   const [gyroPreview,setGyroPreview] = useState<Mode>();
   const [controllerPreview,setControllerPreview] = useState<Controller>();
+  const [selectedButton, setSelectedButton] = useState<Button>(lastSelectedButton);
   const [dsuInstallScope,setDsuInstallScope] = useState<string | null>();
+  const buttonWritePending = useRef(false);
   const firstStatus = useRef(true);
   const statusRevision = useRef(0);
   const gyroNotches = modes.map(({label}, index) => ({label:t(label), notchIndex:index, value:index}));
@@ -413,6 +422,7 @@ function Content({syncWatchers, readCachedStatus}: {
     {label:t("mouseMiddle"), data:"MouseMiddle"},
     {label:t("steamKeyboard"), data:"SteamKeyboard"},
   ];
+  const selectedAction = status?.buttons?.[selectedButton] ?? "default";
   useEffect(() => {
     if (busy) return;
     let alive = true;
@@ -496,6 +506,8 @@ function Content({syncWatchers, readCachedStatus}: {
   const inputsLocked = !statusConfirmed || busy || gameAmbiguous;
   const profileEnabled = status?.profileEnabled ?? false;
   const profileGame = profileEnabled ? gameId ?? null : null;
+  const buttonInputsLocked = inputsLocked || !status || !enabled("buttons");
+
   const dsuInstallOffered = !!dsu && !dsu.blocked && !dsu.installed && dsuInstallScope === profileGame;
   const dsuDescription = dsu?.blocked ? "gyroDsuBlocked" :
     dsu?.enabled && dsu.running && !dsu.rightAvailable ? "gyroDsuRightUnavailable" : "gyroDsuRight";
@@ -539,8 +551,20 @@ function Content({syncWatchers, readCachedStatus}: {
     setGyroPreview(undefined);
     setDsuInstallScope(undefined);
   }, [gameId, gameAmbiguous, profileEnabled]);
-  const applyButton = (button: Button, key: string) => invoke(
-    () => profileGame ? updateGameProfile(profileGame, button, key) : setButton(button, key));
+  const applyButton = async (option: unknown) => {
+    const action = buttonActions.find(({data}) => data === option);
+    if (buttonInputsLocked || buttonWritePending.current || !action) return;
+    // Steam can unmount the panel while completing a dropdown selection.
+    // The backend verifies that the profile captured by this option is still active.
+    buttonWritePending.current = true;
+    try {
+      await invoke(() => profileGame
+        ? updateGameProfile(profileGame, selectedButton, action.data)
+        : setButton(selectedButton, action.data));
+    } finally {
+      buttonWritePending.current = false;
+    }
+  };
   const filterPending = status?.steamFilterState === "pending";
   const filterUnverified = status?.steamFilterState === "unverified";
   const restartSteamButton = <PanelSectionRow>
@@ -589,7 +613,7 @@ function Content({syncWatchers, readCachedStatus}: {
     </PanelSection>}
     {enabled("controller") && <PanelSection title={t("virtualController")}>
       {oguiState === "ready" ? <PanelSectionRow>
-        <IconSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
+        <LabeledSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
           label={currentController?.label || t("defaultController")}
           description={controllerPreview ? t("controllerApplying")
             : controllerMismatch ? `${t("activeController")} · ${activeControllerName}` : undefined}
@@ -669,20 +693,31 @@ function Content({syncWatchers, readCachedStatus}: {
     </PanelSection>}
     {enabled("buttons") && <PanelSection title={t("extraButtons")}>
       <PanelSectionRow>
-        <DropdownItem label={t("desktop")} rgOptions={buttonActions}
-          selectedOption={status?.buttons?.desktop ?? "default"} disabled={inputsLocked || !status}
-          onChange={option=>applyButton("desktop",option.data)}/>
+        <LabeledSliderField {...sliderSteps} layout="below" max={remappableButtons.length - 1}
+          notchCount={remappableButtons.length}
+          value={remappableButtons.findIndex(button => button.id === selectedButton)}
+          notchLabels={remappableButtons.map((button, index) => ({
+            notchIndex: index, value: index, label: <span style={{
+              display: "inline-flex", flexDirection: "column", alignItems: "center",
+              gap: 2, whiteSpace: "nowrap",
+            }}>
+              {button.label}
+              <span style={{fontSize: "0.88em", opacity: 0.85}}>({t(button.position)})</span>
+            </span>,
+          }))}
+          disabled={buttonInputsLocked}
+          onChange={value => {
+            const button = remappableButtons[value];
+            if (buttonInputsLocked || !button || button.id === selectedButton) return;
+            lastSelectedButton = button.id;
+            setSelectedButton(button.id);
+          }}/>
       </PanelSectionRow>
       <PanelSectionRow>
-        <DropdownItem label={t("page")}
-          rgOptions={buttonActions} selectedOption={status?.buttons?.page ?? "default"} disabled={inputsLocked || !status}
-          onChange={option=>applyButton("page",option.data)}/>
+        <DropdownItem label={t("buttonAction")} rgOptions={buttonActions}
+          selectedOption={selectedAction} disabled={buttonInputsLocked}
+          onChange={({data}) => void applyButton(data)}/>
       </PanelSectionRow>
-      {(["m1", "m2"] as const).map(button => <PanelSectionRow key={button}>
-        <DropdownItem label={button.toUpperCase()} rgOptions={buttonActions}
-          selectedOption={status?.buttons?.[button] ?? "default"} disabled={inputsLocked || !status}
-          onChange={option=>applyButton(button,option.data)}/>
-      </PanelSectionRow>)}
       {status?.buttonMessage && <PanelSectionRow><div>{statusText(status.buttonMessage)}</div></PanelSectionRow>}
       {status?.buttons && Object.keys(status.buttons).length > 0 && !status.buttonsActive && !status.buttonMessage &&
         <PanelSectionRow><div>{t("applyingButtons")}</div></PanelSectionRow>}
@@ -733,7 +768,7 @@ function Content({syncWatchers, readCachedStatus}: {
     </PanelSection>}
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.3.0</span>}
+        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.3.1</span>}
           focusable={false} bottomSeparator="none"/>
       </PanelSectionRow>
     </PanelSection>

@@ -45,7 +45,7 @@ The plugin follows Steam’s display language. It includes English, French, Germ
 | **[Battery protection](#battery-protection)** | Limit charging to 80% using the Lenovo Legion Go 2 conservation mode. |
 | **[Gyro settings and tester](#controls)** | Choose Left, Right or Both. Test motion in a live 3D preview with Steam Deck or DualSense Edge. |
 | **[DSU Gyro Server](#dsu-gyro-server)** | Share Legion Go 2 motion data with local apps that support DSU/Cemuhook. |
-| **[Additional buttons](#controls)** | Map Desktop, Page, M1 and M2 to keyboard keys, mouse clicks or Steam shortcuts. |
+| **[Additional buttons](#controls)** | Select Desktop, Page, M1 or M2 on a four-position slider and choose its action. |
 | **[Vibration](#controls)** | Set controller vibration intensity, test it, and switch touchpad haptics independently. |
 | **[FPS mouse mode](#controls)** | Set the right controller’s sensitivity to 500, 800, 1,200 or 1,800 DPI. |
 | **[Joystick RGB](#controls)** | Adjust effects, brightness, and applicable color and speed. Sync with Steam Personalization when available. |
@@ -95,7 +95,7 @@ Open **System settings → Module selection** to hide and disable individual mod
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Left, Right and Both. **Both** restores the original Lenovo driver settings. InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
 - **Gyroscope test** sits under the DSU control in **Gyroscope** with Steam Deck and DualSense Edge. The 3D preview and its motion bars show readings from the selected physical sensors.
-- **Additional buttons** includes Desktop and Page on the left controller and M1 and M2 on the right. All four can send F1–F12, Insert, End, Esc, Tab, Enter, left/right/middle mouse clicks, or open the Steam on-screen keyboard in-game. Page opens OGUI by default. **Guide + B** also opens it.
+- In **Additional buttons** on the main panel, use the four-position slider to select Desktop or Page on the left controller, or M1 or M2 on the right. The **Action** menu shows the selected button’s current mapping. Choose a keyboard key (F1–F12, Insert, End, Esc, Tab, or Enter), a left, right, or middle mouse click, or **Steam keyboard** to open it in-game. Select **Default** to restore the original action. By default, Page opens OGUI. **Guide + B** also opens it.
 - **Joystick RGB** shares the effect, brightness, and applicable color and speed settings with Steam’s Personalization menu when the Steam LED manager is available. Choose Solid, Breathing, Chroma, or Rainbow. The plugin uses `hid-lenovo-go` to restore the previous brightness if it drops to zero during resume.
 - **Vibration** exposes the Lenovo driver’s controller intensity and a separate switch for touchpad haptics. **Test vibration** sends a short effect to the physical controller if controller vibration is enabled.
 - **FPS mouse mode** sets the right controller’s sensitivity using the DPI steps reported by the Lenovo driver. The setting is shared across games and applies when the physical FPS switch is on.

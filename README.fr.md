@@ -40,7 +40,7 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 | **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu via l’extension OpenGamepadUI. |
 | **[Protection de la batterie](#protection-de-la-batterie)** | Limiter la charge à 80 % grâce au mode de conservation Lenovo de la Legion Go 2. |
 | **[Réglages et test du gyroscope](#installation)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
-| **[Boutons supplémentaires](#boutons-supplémentaires)** | Affecter Desktop, Page, M1 et M2 à des touches clavier, à des clics souris ou à des raccourcis Steam. |
+| **[Boutons supplémentaires](#boutons-supplémentaires)** | Sélectionner Desktop, Page, M1 ou M2 sur un curseur à quatre crans et choisir son action. |
 | **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
 | **[Serveur Gyro DSU](#serveur-gyro-dsu)** | Transmettre le gyro de la Legion Go 2 aux jeux et émulateurs compatibles DSU/Cemuhook. |
 | **[Mode souris (FPS)](#mode-souris-fps)** | Régler la sensibilité de la manette droite à 500, 800, 1 200 ou 1 800 DPI. |
@@ -123,7 +123,7 @@ Dans **Réglages système → Sélection des modules**, le bouton **Placer un fi
 
 ## Boutons supplémentaires
 
-Les menus Desktop et Page sur la manette gauche et M1 et M2 sur la droite proposent les mêmes actions. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou l’ouverture du clavier Steam en jeu. Par défaut, Page ouvre OpenGamepadUI. Guide + B reste disponible si Page est réaffecté. Les choix sont conservés au redémarrage. Pour rétablir l’action d’origine d’un bouton, sélectionne **Par défaut**.
+Dans **Boutons supplémentaires**, sur la page principale, utilise le curseur à quatre crans pour sélectionner Desktop ou Page sur la manette gauche, ou M1 ou M2 sur la droite. Le menu **Action** affiche l’affectation actuelle du bouton sélectionné. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou **Clavier Steam** pour l’ouvrir en jeu. Sélectionne **Par défaut** pour rétablir l’action d’origine. Par défaut, Page ouvre OpenGamepadUI. **Guide + B** permet aussi de l’ouvrir. Les choix sont conservés au redémarrage.
 Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
 
 ## Vibrations
