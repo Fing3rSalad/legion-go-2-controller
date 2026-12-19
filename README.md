@@ -6,6 +6,8 @@
 
 Decky plugin for the Lenovo Legion Go 2 on Bazzite, accessible from Steam’s Quick Access Menu.
 
+The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
+
 > [!WARNING]
 > **InputPlumber 0.86.0 on Bazzite can reverse yaw with the Steam Deck virtual controller (`deck-uhid`).**
 >
@@ -62,8 +64,6 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
 3. Open **Legion Go 2 Controller** and select **Left**, **Right**, or **Both** in the gyroscope section.
 4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
-
-The plugin follows Steam’s display language. It includes English, French, German and Spanish, with English as the fallback.
 
 If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings.
 
