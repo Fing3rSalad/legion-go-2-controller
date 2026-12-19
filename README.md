@@ -17,9 +17,24 @@ The plugin follows Steam’s display language. It includes English, French, Germ
 > **DSU gyro is unaffected.** A synchronized capture points to the Steam Input gyro-to-stick conversion. The HID report shows the expected yaw direction, while the virtual right stick moves in the opposite direction. [Valve Steam Input report (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [InputPlumber report (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
 <p>
-  <img src="docs/capturetop.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the virtual controller and gyroscope settings" width="47%">
-  <img src="docs/capturebottom.jpg" alt="Legion Go 2 Controller in Steam’s Quick Access Menu, showing the left controller buttons and joystick RGB settings" width="47%">
+  <a href="docs/screenshots/controller-and-gyro.jpg"><img src="docs/screenshots/controller-and-gyro.jpg" alt="Decky panel with the virtual controller, gyroscope and DSU controls" width="44%"></a>
+  <a href="docs/screenshots/system-settings.jpg"><img src="docs/screenshots/system-settings.jpg" alt="System settings with CPU Boost, 80% battery protection, fan control and module selection" width="44%"></a>
 </p>
+
+<details>
+<summary>More screenshots</summary>
+
+<p>
+  <a href="docs/screenshots/additional-buttons.jpg"><img src="docs/screenshots/additional-buttons.jpg" alt="Additional button mappings and the two collapsed settings menus" width="30%"></a>
+  <a href="docs/screenshots/vibration-and-fps.jpg"><img src="docs/screenshots/vibration-and-fps.jpg" alt="Controller vibration, touchpad haptics and FPS mouse sensitivity" width="30%"></a>
+  <a href="docs/screenshots/joystick-rgb.jpg"><img src="docs/screenshots/joystick-rgb.jpg" alt="Joystick lighting effect, color and brightness controls" width="30%"></a>
+</p>
+
+<p>
+  <a href="docs/screenshots/gyro-tester.jpg"><img src="docs/screenshots/gyro-tester.jpg" alt="Live 3D gyroscope preview showing a tilted Legion Go 2" width="90%"></a>
+</p>
+
+</details>
 
 ## Features
 

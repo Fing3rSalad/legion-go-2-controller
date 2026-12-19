@@ -13,9 +13,24 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 > **Le gyro DSU continue de fonctionner normalement.** Une capture synchronisée pointe vers la conversion du gyro en mouvement de stick dans Steam Input. Le rapport HID indique le sens de lacet attendu, tandis que le stick droit virtuel bouge dans le sens opposé. [Signalement à Valve pour Steam Input (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [Signalement à InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
 <p>
-  <img src="docs/capturetop.jpg" alt="Réglages de la manette virtuelle et du gyroscope dans le menu d’accès rapide de Steam" width="47%">
-  <img src="docs/capturebottom.jpg" alt="Réglages des boutons du contrôleur gauche et de l’éclairage des joysticks" width="47%">
+  <a href="docs/screenshots/controller-and-gyro.jpg"><img src="docs/screenshots/controller-and-gyro.jpg" alt="Panneau Decky avec les réglages de la manette virtuelle, du gyroscope et du DSU" width="44%"></a>
+  <a href="docs/screenshots/system-settings.jpg"><img src="docs/screenshots/system-settings.jpg" alt="Réglages système avec le Boost CPU, la limite de charge à 80 %, le ventilateur et les modules" width="44%"></a>
 </p>
+
+<details>
+<summary>Plus de captures d’écran</summary>
+
+<p>
+  <a href="docs/screenshots/additional-buttons.jpg"><img src="docs/screenshots/additional-buttons.jpg" alt="Affectations des boutons supplémentaires et les deux menus de réglages repliés" width="30%"></a>
+  <a href="docs/screenshots/vibration-and-fps.jpg"><img src="docs/screenshots/vibration-and-fps.jpg" alt="Vibrations, retour haptique du pavé tactile et sensibilité du mode souris FPS" width="30%"></a>
+  <a href="docs/screenshots/joystick-rgb.jpg"><img src="docs/screenshots/joystick-rgb.jpg" alt="Réglages de l’effet, de la couleur et de la luminosité des joysticks" width="30%"></a>
+</p>
+
+<p>
+  <a href="docs/screenshots/gyro-tester.jpg"><img src="docs/screenshots/gyro-tester.jpg" alt="Aperçu 3D en direct du testeur gyro montrant une Legion Go 2 inclinée" width="90%"></a>
+</p>
+
+</details>
 
 ## Fonctionnalités
 
