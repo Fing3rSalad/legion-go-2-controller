@@ -1,0 +1,74 @@
+/* Modal content wrapper with scrollable area */
+.modal-content-scroll {
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+/* Settings section header container */
+.settings-section-header {
+  display: flex;
+  padding: 8px 16px;
+}
+
+/* Settings section title row */
+.settings-section-title-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+/* Chevron indicator for collapsible sections */
+.settings-section-chevron {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  margin-right: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+
+/* Chevron rotation states */
+.settings-section-chevron.expanded {
+  transform: rotate(225deg);
+}
+
+.settings-section-chevron.collapsed {
+  transform: rotate(45deg);
+}
+
+/* Settings section button */
+.settings-section-button {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Settings section button inner container */
+.settings-section-button-inner {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+/* Shortened class names for convenience */
+.chevron {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  margin-right: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+
+.chevron.expanded {
+  transform: rotate(225deg);
+}
+
+.chevron.collapsed {
+  transform: rotate(45deg);
+}
