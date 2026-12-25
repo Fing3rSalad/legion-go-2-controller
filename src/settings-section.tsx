@@ -1,5 +1,6 @@
 import { DialogButton } from "@decky/ui";
 import { useId, useState, type ReactNode } from "react";
+import "./styles.css";
 
 const rememberedSections = new Map<string, boolean>();
 
@@ -19,17 +20,12 @@ export function SettingsSection({ section, title, collapsedDivider, children }: 
   };
 
   return <>
-    <div style={{display: "flex", padding: "8px 16px"}}>
+    <div className="settings-section-header">
       <DialogButton focusable onClick={toggle} aria-expanded={expanded} aria-controls={id}
-        style={{width: "100%", minWidth: 0}}>
-        <span style={{display: "flex", width: "100%", alignItems: "center",
-          justifyContent: "space-between", gap: 12, textAlign: "left"}}>
+        className="settings-section-button">
+        <span className="settings-section-button-inner">
           {title}
-          <span aria-hidden="true" style={{
-            width: 7, height: 7, flexShrink: 0, marginRight: 2,
-            borderRight: "2px solid currentColor", borderBottom: "2px solid currentColor",
-            transform: `rotate(${expanded ? 225 : 45}deg)`,
-          }}/>
+          <span aria-hidden="true" className={`chevron ${expanded ? 'chevron-expanded' : ''}`}/>
         </span>
       </DialogButton>
     </div>

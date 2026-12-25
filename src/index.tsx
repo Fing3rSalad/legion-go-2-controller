@@ -1,4 +1,5 @@
 import { ButtonItem, ConfirmModal, DropdownItem, Field, ModalRoot, PanelSection, PanelSectionRow, SliderField, ToggleField, showModal, staticClasses } from "@decky/ui";
+import "./styles.css";
 import { definePlugin, callable } from "@decky/api";
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";

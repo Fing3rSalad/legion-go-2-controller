@@ -5,6 +5,7 @@ import {
 } from "@decky/ui";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { MessageKey } from "./i18n";
+import "./styles.css";
 
 type Translate = (key: MessageKey) => string;
 type Point = [temperature: number, rpm: number];
@@ -247,7 +248,7 @@ function FanSettings({t, initial, onStatus, closeModal}: {
   };
 
   return <ModalRoot onCancel={closeModal}>
-    <div style={{maxHeight: "68vh", overflowY: "auto"}}>
+    <div className="modal-content-scroll">
       <PanelSection title={t("fanSettings")}>
         {status.stats && <PanelSectionRow>
           <Field label={`${status.stats.temp} °C · ${status.stats.rpm} ${t("fanRpm")}`}
