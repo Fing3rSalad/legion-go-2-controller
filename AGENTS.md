@@ -27,3 +27,7 @@ The installable archive is `build/LegionGo2Controller-v<VERSION>.zip`. Keep the 
 ## Delivery
 
 Transfer test ZIPs to the maintainer's Legion when it is available over the configured SSH connection. Verify the SHA-256 after transfer and keep local connection details and credentials out of the repository. Publish a GitHub release when the maintainer asks. Verify that the tag matches the build sources and the attached ZIP matches the tested archive.
+
+Include both links below in every GitHub release and prerelease description. Always use `main` for the guides, even when publishing from a version tag. Verify both URLs in the published description.
+
+[English guide](https://github.com/Fing3rSalad/legion-go-2-controller/blob/main/README.md) · [Guide en français](https://github.com/Fing3rSalad/legion-go-2-controller/blob/main/README.fr.md)

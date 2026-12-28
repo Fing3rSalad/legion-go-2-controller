@@ -1,0 +1,45 @@
+name: Release guide links
+
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: write
+
+jobs:
+  guides:
+    if: github.event.release.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep both README links on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          api = ["gh", "api", f"repos/{repo}/releases/{event['release']['id']}"]
+          body = json.loads(subprocess.check_output(api)).get("body") or ""
+          base = f"https://github.com/{repo}/blob/"
+          updated = body
+          missing = []
+          for name, label in [("README.md", "English guide"), ("README.fr.md", "Guide en français")]:
+              url = base + "main/" + name
+              pattern = re.escape(base) + r"[^\s?#)]+/" + re.escape(name) + r"(?=$|[\s?#)>])"
+              updated = re.sub(pattern, url, updated)
+              if url not in updated:
+                  missing.append(f"[{label}]({url})")
+
+          if missing:
+              updated = (updated + "\n\n" if updated else "") + " · ".join(missing)
+          if updated != body:
+              payload = json.dumps({"body": updated}).encode()
+              subprocess.run(api + ["--method", "PATCH", "--input", "-", "--silent"],
+                             input=payload, check=True)
