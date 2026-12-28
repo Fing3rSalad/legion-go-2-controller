@@ -3,13 +3,19 @@ name: Release guide links
 on:
   release:
     types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (e.g. v1.3.2)
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   guides:
-    if: github.event.release.draft == false
+    if: github.event_name == 'workflow_dispatch' || github.event.release.draft == false
     runs-on: ubuntu-latest
     steps:
       - name: Keep both README links on main
@@ -22,11 +28,20 @@ jobs:
           import re
           import subprocess
           from pathlib import Path
+          from urllib.parse import quote
 
           repo = os.environ["GITHUB_REPOSITORY"]
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-          api = ["gh", "api", f"repos/{repo}/releases/{event['release']['id']}"]
-          body = json.loads(subprocess.check_output(api)).get("body") or ""
+          releases = f"repos/{repo}/releases"
+          if "release" in event:
+              target = str(event["release"]["id"])
+          else:
+              target = "tags/" + quote(event["inputs"]["tag"], safe="")
+          release = json.loads(subprocess.check_output(["gh", "api", f"{releases}/{target}"]))
+          if release["draft"]:
+              raise SystemExit("Cannot update a draft release")
+          api = ["gh", "api", f"{releases}/{release['id']}"]
+          body = release.get("body") or ""
           base = f"https://github.com/{repo}/blob/"
           updated = body
           missing = []
