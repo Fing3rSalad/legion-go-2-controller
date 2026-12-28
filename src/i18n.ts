@@ -5,6 +5,17 @@ type Translations = readonly [english: string, french: string, german: string, s
 const index = { en: 0, fr: 1, de: 2, es: 3 } as const;
 
 const catalog = {
+  updateVersion: ["Version", "Version", "Version", "Versión"],
+  updateCurrent: ["Up to date", "À jour", "Aktuell", "Al día"],
+  updateAvailable: ["New version available", "Nouvelle version disponible", "Neue Version verfügbar", "Nueva versión disponible"],
+  updateChecking: ["Checking…", "Vérification…", "Suche nach Updates…", "Comprobando…"],
+  updateRetry: ["Retry check", "Réessayer la vérification", "Erneut prüfen", "Volver a comprobar"],
+  updateDownload: ["Download", "Télécharger", "Herunterladen", "Descargar"],
+  updateDownloading: ["Downloading…", "Téléchargement…", "Wird heruntergeladen…", "Descargando…"],
+  updateConfirm: ["Download the ZIP to {path}? Then install it from Decky Loader’s developer settings.", "Télécharger le ZIP dans {path} ? Installe-le ensuite depuis les réglages développeur de Decky Loader.", "ZIP unter {path} speichern? Installiere sie anschließend über die Entwicklereinstellungen von Decky Loader.", "¿Descargar el ZIP en {path}? Instálalo después desde los ajustes de desarrollador de Decky Loader."],
+  updateSaved: ["Verified ZIP at {path}. Install via Decky Loader → Developer.", "ZIP vérifié dans {path}. Installe-le via Decky Loader → Développeur.", "ZIP geprüft unter {path}. Installation über Decky Loader → Entwickler.", "ZIP verificado en {path}. Instálalo desde Decky Loader → Desarrollador."],
+  updateConflict: ["Different file at {path}. File kept.", "Un fichier différent existe déjà dans {path}. Fichier conservé.", "Andere Datei unter {path}. Datei beibehalten.", "Ya existe otro archivo en {path}. Se ha conservado."],
+  updateFailed: ["Update failed. Try again later.", "Échec de la mise à jour. Réessaie plus tard.", "Update fehlgeschlagen. Versuche es später erneut.", "Error de actualización. Inténtalo más tarde."],
   reapplyNativeGyro: ["Reapply gyro setting", "Réappliquer le réglage gyro", "Gyro-Einstellung erneut anwenden", "Volver a aplicar el ajuste del giroscopio"],
   useGameProfile: ["Use a game profile", "Utiliser un profil de jeu", "Spielprofil verwenden", "Usar un perfil de juego"],
   disableCpuBoost: ["Disable CPU Boost", "Désactiver le Boost CPU", "CPU-Boost deaktivieren", "Desactivar CPU Boost"],
@@ -289,6 +300,12 @@ const catalog = {
     "Impossible de régler les capteurs de mouvement de la Legion Go 2. Consulte le journal Decky pour les détails.",
     "Die Bewegungssensoren des Legion Go 2 konnten nicht eingestellt werden. Details stehen im Decky-Protokoll.",
     "No se pudieron configurar los sensores de movimiento de la Legion Go 2. Consulta el registro de Decky.",
+  ],
+  gyroInitializing: [
+    "Waiting for the driver to confirm gyro settings…",
+    "En attente de la confirmation des réglages gyro par le pilote…",
+    "Warte auf die Bestätigung der Gyro-Einstellungen durch den Treiber …",
+    "Esperando a que el controlador confirme los ajustes del giroscopio…",
   ],
   waitingForGyroControllers: [
     "Waiting for the controllers to reconnect…",

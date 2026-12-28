@@ -45,19 +45,15 @@ async def recover(systemctl, suspend_offset, wake_offset, threshold, logger):
         logger.warning("Could not restart %s after resume: %s", UNIT, error.decode(errors="replace").strip())
 
 
-async def watch(run_in_session, username, home, suspend_offset, threshold, logger):
+async def watch(run_in_session, username, home, suspend_offset, threshold, logger, resumed):
     async def systemctl(*args):
         return await run_in_session(username, home, "/usr/bin/systemctl", "--user", *args)
 
-    previous = suspend_offset()
     while True:
-        await asyncio.sleep(2)
+        await resumed.wait()
+        resumed.clear()
         offset = suspend_offset()
-        if offset is None:
-            continue
-        woke = previous is not None and offset - previous >= threshold
-        previous = offset
-        if woke:
+        if offset is not None:
             try:
                 await recover(systemctl, suspend_offset, offset, threshold, logger)
             except (OSError, RuntimeError, TimeoutError) as error:

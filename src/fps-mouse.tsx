@@ -1,4 +1,4 @@
-import { callable } from "@decky/api";
+import { addEventListener, callable, removeEventListener } from "@decky/api";
 import { DropdownItem, Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import type { MessageKey } from "./i18n";
@@ -44,11 +44,11 @@ export function FpsMouseSection({t, visible}: {t: (key: MessageKey) => string; v
       }
     };
     void refresh();
-    const timer = setInterval(refresh, 4000);
+    const handler = addEventListener<[]>("panel_changed", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
-      clearInterval(timer);
+      removeEventListener("panel_changed", handler);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [visible]);

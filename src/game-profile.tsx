@@ -1,9 +1,9 @@
-import { callable } from "@decky/api";
+import { addEventListener, callable, removeEventListener } from "@decky/api";
 
 export type Controller = "xbox-elite" | "ds5-edge" | "deck-uhid";
 export type Button = "desktop" | "page" | "m1" | "m2";
 
-const setActiveGame = callable<[number | null, string, boolean], unknown>("set_active_game");
+const setActiveGame = callable<[number | null, string, boolean, number, string], unknown>("set_active_game");
 
 export function watchActiveGame() {
   const running = new Map<number, Set<number>>();
@@ -15,16 +15,18 @@ export function watchActiveGame() {
   let pending = Promise.resolve();
   let retry: ReturnType<typeof setTimeout>;
   let failures = 0;
-  const publish = () => {
+  let token = Date.now();
+  const publish = (reason = "store") => {
     const ambiguous = running.size > 1;
     const app = running.size === 1 ? running.keys().next().value ?? null : null;
     const name = app === null ? "" : globalThis.appStore?.GetAppOverviewByAppID?.(app)?.display_name ?? "";
     if (delivered?.app === app && delivered.name === name && delivered.ambiguous === ambiguous) return;
     const next = {app, name, ambiguous};
+    const generation = ++token;
     delivered = next;
     pending = pending.then(async () => {
       if (!closed && delivered === next) {
-        await setActiveGame(app, name, ambiguous);
+        await setActiveGame(app, name, ambiguous, generation, reason);
         failures = 0;
       }
     }).catch(error => {
@@ -38,6 +40,19 @@ export function watchActiveGame() {
       console.warn("Legion Go 2 Controller:", error);
     });
   };
+  // Keep the store fallback while a game can disappear silently, during
+  // bootstrap, or when Steam does not provide lifetime notifications.
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let subscription: {unregister: () => void} | undefined;
+  function schedule() {
+    if (closed) return;
+    if (running.size || !subscription || performance.now() < bootstrapUntil) {
+      timer ??= setInterval(reconcile, 2000);
+    } else if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  }
   const onLifetime = (event: {unAppID: number; nInstanceID: number; bRunning: boolean}) => {
     const app = event.unAppID >>> 0;
     if (!app) return;
@@ -56,9 +71,18 @@ export function watchActiveGame() {
         ended.add(app);
       }
     }
-    publish();
+    publish("lifetime");
+    schedule();
   };
-  let subscription: {unregister: () => void} | undefined;
+  // Steam can leave helper instances alive after removing the whole app.
+  // Match the exact publication so a late exit cannot close a new session.
+  const removed = addEventListener<[number, number]>("game_removed", (app, generation) => {
+    if (closed || generation !== token || delivered?.app !== app || !running.delete(app)) return;
+    missing.delete(app);
+    ended.add(app);
+    publish("removed");
+    schedule();
+  });
   try {
     subscription = globalThis.SteamClient?.GameSessions?.RegisterForAppLifetimeNotifications?.(onLifetime);
   } catch (error) {
@@ -67,9 +91,12 @@ export function watchActiveGame() {
 
   // Reconcile lifetime events with Steam's running-app store. Non-Steam shortcuts
   // can disappear there without a matching instance-stop event.
-  const reconcile = () => {
+  function reconcile() {
     const apps = globalThis.SteamUIStore?.RunningApps;
-    if (!Array.isArray(apps)) return;
+    if (!Array.isArray(apps)) {
+      schedule();
+      return;
+    }
     const ids = new Set(apps.map(app => app.appid >>> 0).filter(Boolean));
     for (const id of ended) {
       if (!ids.has(id)) ended.delete(id);
@@ -90,14 +117,15 @@ export function watchActiveGame() {
       if (!running.has(id) && !ended.has(id)) running.set(id, new Set([0]));
     }
     if (delivered !== undefined || running.size || performance.now() >= bootstrapUntil) publish();
-  };
+    schedule();
+  }
   reconcile();
-  const timer = setInterval(reconcile, 2000);
   document.addEventListener("visibilitychange", reconcile);
   return () => {
     closed = true;
+    removeEventListener("game_removed", removed);
     subscription?.unregister();
-    clearInterval(timer);
+    if (timer !== undefined) clearInterval(timer);
     clearTimeout(retry);
     document.removeEventListener("visibilitychange", reconcile);
   };

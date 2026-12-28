@@ -1,13 +1,43 @@
 """Read-only diagnostic report helpers and the unprivileged export entry point."""
 
 from datetime import datetime
-from collections import deque
+from collections import Counter, deque
+from threading import Lock
+import time
 import logging
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import NamedTemporaryFile
+
+
+class SessionTrace:
+    """Keep bounded transitions and counters. Export runs on a worker."""
+
+    def __init__(self):
+        self.started = time.monotonic()
+        self.lock = Lock()
+        self.events = deque(maxlen=80)
+        self.counts = Counter()
+        self.states = {}
+
+    def count(self, name):
+        with self.lock:
+            self.counts[name] += 1
+
+    def record(self, event, *, changes_only=False, **fields):
+        with self.lock:
+            if changes_only:
+                if self.states.get(event) == fields:
+                    return
+                self.states[event] = fields
+            elapsed = round((time.monotonic() - self.started) * 1000)
+            self.events.append({"ms": elapsed, "event": event, **fields})
+
+    def snapshot(self):
+        with self.lock:
+            return {"counts": dict(self.counts), "events": list(self.events)}
 
 
 class RecentMessages(logging.Handler):
@@ -64,9 +94,11 @@ def component_versions():
     return versions
 
 
-def imu_state(read_switch, path):
+def imu_state(read_switch, path, initializing=()):
     try:
         return "enabled" if read_switch(path) else "disabled"
+    except initializing:
+        return "initializing"
     except (OSError, RuntimeError):
         return "unavailable"
 

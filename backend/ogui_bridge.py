@@ -1,17 +1,21 @@
 """Install and exchange requests with the optional OGUI plugin as the session user."""
 import asyncio
+import ctypes
 from contextlib import contextmanager
 import hashlib
 from io import BytesIO
 import json
 import os
 from pathlib import Path
+import select
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
+import zlib
 from zipfile import BadZipFile, ZipFile
 
 
@@ -19,6 +23,12 @@ PLUGIN_ID = "legion-gyro-ogui"
 TARGETS = {"xbox-elite", "ds5-edge", "deck-uhid", "hori-steam"}
 PROTOCOL = 1
 PREVIOUS_EXTENSION_SHA256 = {
+    "fc5b0340ffcbc0bc8d838ed2079111315f10e0f40166078e46eeb1ac2934da6d",
+    "bf0d8c8e4b8ba9be833c77bc9cf463b391cd434a7159ab6e63a2cbda33bfa6fc",
+    "fd61ca99d4e359a709c48d84130d0b6cd2d15520792d729a9440c24b6264e227",
+    "083848a277030b962c25eeb19da905888e17e292b508dfa91809de8921a44436",
+    "84a8ef8f357264b861b04de8c56ef479b0603d7f55031ee649f63abacf357ed6",
+    "1032f9619fabd30f44e7c50833237e2ab0df4e29a25cdf832ddafe640ef6c663",
     "4706af1aaf8ac21d8d3d4d2e0965975c88ff3a2164a1982dd5b12ed52c3e27c6",
     "312694a92adaaed78a9b8c07584dd05a8c2f1d475d58b6de929cf965485946a4",
     "28c1a4abe083058c0822d1513d9de473d6493b65a0e329249d54e2e150867398",
@@ -35,6 +45,44 @@ PREVIOUS_EXTENSION_SHA256 = {
 REQUEST_TTL = 5
 MAX_CPU_POLICY = 262144
 GAME_SESSION = "gamescope-session-plus@ogui-steam.service"
+
+
+async def watch_controller_events(runtime, notify):
+    """OGUI atomically renames one marker on startup and resume. Ignore heartbeats."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    loop = asyncio.get_running_loop()
+    header = struct.Struct("iIII")
+    moved_to = 0x80
+
+    def receive():
+        try:
+            data = os.read(fd, 65536)
+        except BlockingIOError:
+            return
+        pos = 0
+        while pos < len(data):
+            _, mask, _, size = header.unpack_from(data, pos)
+            pos += header.size
+            name = data[pos:pos + size].rstrip(b"\0")
+            pos += size
+            if mask & moved_to and name == b"legion-gyro-ogui-controller.json":
+                notify()
+
+    try:
+        if libc.inotify_add_watch(fd, os.fsencode(runtime), moved_to) < 0:
+            raise OSError(ctypes.get_errno(), "inotify_add_watch")
+        loop.add_reader(fd, receive)
+        await asyncio.Future()
+    finally:
+        loop.remove_reader(fd)
+        os.close(fd)
+
+
+def session_runtime(username, home):
+    return _session_user(username, home)["env"]["XDG_RUNTIME_DIR"]
 
 
 def _session_user(username, user_home):
@@ -119,6 +167,22 @@ async def call(username, user_home, action, *args):
     return json.loads(output)
 
 
+def _same_extension(installed, bundled):
+    """Compare files independently of ZIP compression, ordering and metadata."""
+    def files(archive):
+        return sorted((entry.filename, entry.file_size)
+                      for entry in archive.infolist() if not entry.is_dir())
+
+    try:
+        with ZipFile(BytesIO(installed)) as archive:
+            expected = files(bundled)
+            if files(archive) != expected or len({name for name, _ in expected}) != len(expected):
+                return False
+            return all(archive.read(name) == bundled.read(name) for name, _ in expected)
+    except (BadZipFile, EOFError, RuntimeError, ValueError, zlib.error):
+        return False
+
+
 class Bridge:
     def __init__(self, data_dir, runtime_dir, bundle):
         self.plugins = data_dir / "opengamepadui" / "plugins"
@@ -131,10 +195,11 @@ class Bridge:
             return {"state": "missing", "preferred": ""}
         # A previous installation can still be active while the new bundle awaits a reload.
         bundle = self.bundle.read_bytes()
-        if self.archive.read_bytes() != bundle:
-            return {"state": "update", "preferred": ""}
+        installed = self.archive.read_bytes()
         try:
             with ZipFile(BytesIO(bundle)) as archive:
+                if installed != bundle and not _same_extension(installed, archive):
+                    return {"state": "update", "preferred": ""}
                 manifest = json.loads(archive.read(f"plugins/{PLUGIN_ID}/plugin.json"))
                 version = manifest["plugin.version"]
         except (BadZipFile, KeyError, TypeError, ValueError) as error:
@@ -221,6 +286,7 @@ class Bridge:
         extracted = self.plugins / PLUGIN_ID
         installed = self.archive.is_file() or extracted.exists() or extracted.is_symlink()
         self.archive.unlink(missing_ok=True)
+        (self.runtime.parent / "legion-gyro-ogui-controller.json").unlink(missing_ok=True)
         if extracted.is_symlink():
             extracted.unlink()
         elif extracted.is_dir():
@@ -259,15 +325,12 @@ class Bridge:
             self._replace(self.runtime / "cpu-boost.json", data)
         status = self.status()
         if status["state"] == "ready":
-            deadline = time.monotonic() + 1.5
-            while time.monotonic() < deadline:
-                status_cpu = self._read("status").get("cpu", {})
-                if isinstance(status_cpu, dict) and status_cpu.get("id") == policy["id"]:
-                    status["cpu"] = status_cpu
-                    break
-                time.sleep(0.1)
-            else:
-                status["cpu"] = {"pending": True}
+            def matches(value):
+                cpu = value.get("cpu")
+                return isinstance(cpu, dict) and cpu.get("id") == policy["id"]
+
+            confirmed = self._wait_for("status", matches, 1.5)
+            status["cpu"] = confirmed["cpu"] if confirmed else {"pending": True}
         return status
 
     def clear_cpu_policy(self, owner, instance):
@@ -302,16 +365,43 @@ class Bridge:
                    "target": target, "until": time.time() + REQUEST_TTL, **extra}
         self._replace(self.runtime / "request.json", json.dumps(request).encode())
         try:
-            deadline = time.monotonic() + REQUEST_TTL
-            while time.monotonic() < deadline:
-                reply = self._read("reply")
-                if all(reply.get(key) == request[key] for key in ("version", "session", "id")):
-                    return reply
-                time.sleep(0.1)
+            def matches(value):
+                return all(value.get(key) == request[key] for key in ("version", "session", "id"))
+
+            reply = self._wait_for("reply", matches, REQUEST_TTL)
+            if reply:
+                return reply
             raise RuntimeError("OGUI n’a pas confirmé le changement de manette.")
         finally:
             if self._read("request").get("id") == request["id"]:
                 (self.runtime / "request.json").unlink(missing_ok=True)
+
+    def _wait_for(self, name, matches, timeout):
+        # OGUI publishes by atomic rename. Subscribe before checking for an
+        # already delivered response and always validate its session/request.
+        deadline = time.monotonic() + timeout
+        fd = -1
+        try:
+            if sys.platform == "linux":
+                libc = ctypes.CDLL(None)
+                fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+                if fd >= 0 and libc.inotify_add_watch(fd, os.fsencode(self.runtime), 0x80) < 0:
+                    os.close(fd)
+                    fd = -1
+            while True:
+                result = self._read(name)
+                if matches(result):
+                    return result
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                if fd < 0:
+                    time.sleep(min(.1, remaining))
+                elif select.select([fd], [], [], remaining)[0]:
+                    os.read(fd, 65536)
+        finally:
+            if fd >= 0:
+                os.close(fd)
 
     def _read(self, name):
         try:

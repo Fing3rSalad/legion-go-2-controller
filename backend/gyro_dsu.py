@@ -75,15 +75,20 @@ class GyroDsu:
             return {"installed": self.installed, "running": running, "error": self.error,
                     "rightAvailable": running and self.right_available}
 
+    def read_event(self):
+        with self.lock:
+            return self._read_right_status()
+
     def _read_right_status(self):
         if self.status_fd is None:
             return
         try:
             chunk = os.read(self.status_fd, 4096)
         except BlockingIOError:
-            return
+            return True
         if chunk:
             self.right_available = chunk.endswith(b"1")
+        return bool(chunk)
 
     def _confirm_start(self):
         deadline = time.monotonic() + 0.8

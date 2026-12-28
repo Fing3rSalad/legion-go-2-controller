@@ -1,5 +1,6 @@
 """Maintain the Legion Go 2 evdev blacklist in the Steam client's own configuration."""
 
+import ctypes
 import errno
 import json
 import logging
@@ -71,16 +72,29 @@ def steam_pid(home):
     return None
 
 
-def wait_for_steam(pid):
+def wait_for_steam(pid, plugin_dir, preferences=None, still_desired=None):
     try:
         fd = os.pidfd_open(pid)
     except (AttributeError, OSError) as error:
         if getattr(error, "errno", None) != errno.ESRCH:
             time.sleep(.25)
         return
+    changes = -1
     try:
-        select.select([fd], [], [], 2)
+        libc = ctypes.CDLL(None)
+        changes = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        paths = [plugin_dir.parent]
+        if preferences:
+            paths.append(preferences.parent)
+        # Subscribe before rechecking the desired state. The pidfd becomes
+        # readable on Steam exit, including an unexpected exit.
+        if changes < 0 or any(libc.inotify_add_watch(changes, os.fsencode(path), 0xFC8) < 0 for path in paths):
+            select.select([fd], [], [], 2)
+        elif still_desired is None or still_desired():
+            select.select([fd, changes], [], [])
     finally:
+        if changes >= 0:
+            os.close(changes)
         os.close(fd)
 
 
@@ -164,7 +178,7 @@ class SteamFilter:
             pid = self.apply_if_closed(remove=remove, still_desired=still_desired)
             if pid is None:
                 return
-            wait_for_steam(pid)
+            wait_for_steam(pid, plugin_dir, preferences, still_desired)
 
     def run(self, plugin_dir, *, remove):
         if remove:
@@ -187,7 +201,7 @@ class SteamFilter:
             pid = self.apply_if_closed(remove=remove, plugin_dir=plugin_dir)
             if pid is None:
                 return
-            wait_for_steam(pid)
+            wait_for_steam(pid, plugin_dir, still_desired=lambda: plugin_dir.is_dir() != remove)
 
 
 if __name__ == "__main__":

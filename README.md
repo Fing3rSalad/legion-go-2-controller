@@ -112,6 +112,8 @@ At the top of the panel, **Controller batteries** shows a drawing and the remain
 
 ## Diagnostic log
 
+The plugin keeps the latest 80 transitions in memory. To check a return to global settings, look for the game exit (`steam`), the expected controller (`target.expected`) and confirmation from InputPlumber. A delayed confirmation appears as `target.confirmed_late`. Times are in milliseconds since plugin startup, excluding suspend. Counters separate incoming signals from supervisor wake-ups because a single wake-up can handle several signals. Export the report before reloading Decky.
+
 Open **System settings → Module selection** and choose **Save log to Downloads** to create a diagnostic text file you can attach to a GitHub issue. It includes system and driver versions, the active virtual controller, physical gyro states, DSU status, the Steam controller filter, fan control ownership, and recent plugin messages.
 
 ## DSU Gyro Server
@@ -141,9 +143,14 @@ Turning the switch off returns control to the firmware. A temporary task also re
 
 ## Game profiles
 
+> [!WARNING]
+> **Configure per-game profiles in Decky and keep the global profile in OpenGamepadUI (OGUI).** An OGUI game profile can override the virtual controller and button mappings you select in the plugin.
+>
+> In Game Mode, OGUI automatically saves changes when you leave its controller settings. Even if the overlay shows the current game, switching controllers can change the global setting. To limit the change to the current game, enable **Use a game profile** in Decky.
+
 Launch a Steam game or a non-Steam shortcut from Steam and turn on **Use a game profile**. The first activation starts with the current settings. Changes to the virtual controller, gyro, DSU toggle or additional buttons are saved immediately for that game. Turn the switch off or close the game to restore the global settings. A disabled profile keeps its settings for the next time it is enabled. RGB, fan and battery protection settings are global.
 
-When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension. OpenGamepadUI’s own game-specific controller override takes precedence when present.
+When several games are open, the plugin uses the global settings and pauses editing until one game remains. The virtual controller setting uses the OpenGamepadUI extension.
 
 The **Vibration** section uses the same controls for global settings and game profiles. If a game profile is active, changes are saved immediately for that game. A game profile follows the global settings for controls you haven’t changed there. Any global vibration settings you set in Decky are reapplied at startup.
 

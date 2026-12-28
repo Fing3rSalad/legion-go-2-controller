@@ -1,5 +1,6 @@
 import errno
 import logging
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +10,39 @@ from unittest.mock import Mock, patch
 
 from backend import fan_control
 from backend import fan_logic
+
+
+@unittest.skipUnless(os.name == "posix", "uses Linux advisory file locking")
+class FanLeaseTests(unittest.TestCase):
+    def test_guard_can_acquire_real_lease_after_failed_close(self):
+        import fcntl
+
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        port = root / "fake-port"
+        port.touch()
+        self.enterContext(patch.object(fan_control, "_PORT", port))
+        journal = root / "ownership.json"
+        journal.write_text("[2500]")
+        logger = logging.getLogger(__name__)
+        fan = fan_control.FanControl(None, logger, None, None, None, journal)
+        fan.available = True
+        fan._word = Mock(return_value=2500)
+        fan._ec = Mock(side_effect=OSError("simulated failure"))
+        self.assertTrue(fan._claim(None))
+        fan.guard_armed = True
+        with journal.with_suffix(".lock").open("a") as probe:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with self.assertLogs(logger, level="ERROR"):
+                fan.close()
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertTrue(journal.exists())
+        guard = fan_control.FanControl(None, logger, None, None, None, journal)
+        guard._word = Mock(side_effect=[2500, 2500, 0])
+        guard._ec = Mock()
+        guard._restore_once()
+        self.assertEqual(guard._ec.call_count, 2)
+        self.assertFalse(journal.exists())
 
 
 class FanControlTests(unittest.TestCase):
@@ -69,6 +103,26 @@ class FanControlTests(unittest.TestCase):
         if register in (0xC6C8, 0xC6C9) and value is not None:
             return None
         return self.ec(fd, register, value)
+
+    def test_failed_close_yields_lease_and_journal_to_guard(self):
+        fan = self.fan
+        fan.update({"enabled": True, "mode": "fixed", "fixedRpm": 2500})
+        with patch.object(fan, "_ec", side_effect=self.ignore_fan_override_write):
+            fan.close()
+        self.assertIsNone(fan.lease)
+        self.assertTrue(fan.handoff_pending)
+        self.assertTrue(fan.ownership.exists())
+        self.assertEqual(self.override_rpm(), 2500)
+        writes = len(self.writes)
+        fan.set_module_enabled(True)
+        fan.close()
+        self.assertIsNone(fan.tick())
+        self.assertEqual(len(self.writes), writes)
+        guard = fan_control.FanControl(None, fan.logger, None, None, None, fan.ownership)
+        with patch.object(guard, "_ec", side_effect=self.ec):
+            guard._restore_orphan()
+        self.assertEqual(self.override_rpm(), 0)
+        self.assertFalse(fan.ownership.exists())
 
     def test_original_legion_go_disables_fan_module(self):
         dmi = self.fan.path.parent

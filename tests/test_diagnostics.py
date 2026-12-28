@@ -3,15 +3,29 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.diagnostics import downloads_directory, imu_state, redact, save_report
+from backend.diagnostics import SessionTrace, downloads_directory, imu_state, redact, save_report
 
 
 class DiagnosticTests(unittest.TestCase):
+    def test_trace_counts_signals_and_keeps_only_recent_changes(self):
+        trace = SessionTrace()
+        for i in range(90):
+            trace.count("signal.hid")
+            trace.record("gyro", changes_only=True, mode=i % 2)
+            trace.record("gyro", changes_only=True, mode=i % 2)
+        snapshot = trace.snapshot()
+        trace.count("signal.hid")
+        trace.record("resume")
+        self.assertEqual(snapshot["counts"], {"signal.hid": 90})
+        events = snapshot["events"]
+        self.assertEqual([e["mode"] for e in events], [0, 1] * 40)
+        self.assertEqual([e["ms"] for e in events], sorted(e["ms"] for e in events))
+
     def test_redacts_identifiers_without_losing_the_error(self):
-        message = redact("Failed /home/tester/log 192.168.1.84 00:11:22:33:44:55 Authorization: Bearer abc",
+        message = redact("Failed /home/tester/log 192.0.2.84 00:11:22:33:44:55 Authorization: Bearer abc",
                          "/home/tester", "tester")
         self.assertIn("Failed <home>/log", message)
-        for value in ("tester", "192.168.1.84", "00:11:22:33:44:55", "abc"):
+        for value in ("tester", "192.0.2.84", "00:11:22:33:44:55", "abc"):
             self.assertNotIn(value, message)
 
     def test_saves_each_snapshot_under_a_new_name(self):
@@ -35,3 +49,9 @@ class DiagnosticTests(unittest.TestCase):
         reader = Mock(side_effect=[False, RuntimeError("handle unavailable")])
         self.assertEqual(imu_state(reader, Path("left")), "disabled")
         self.assertEqual(imu_state(reader, Path("right")), "unavailable")
+
+    def test_driver_startup_is_distinct_from_disconnection(self):
+        from backend.handle_gyro import HandlesInitializing, HandlesUnavailable
+        reader = Mock(side_effect=[HandlesInitializing(), HandlesUnavailable()])
+        self.assertEqual(imu_state(reader, Path("left"), HandlesInitializing), "initializing")
+        self.assertEqual(imu_state(reader, Path("right"), HandlesInitializing), "unavailable")

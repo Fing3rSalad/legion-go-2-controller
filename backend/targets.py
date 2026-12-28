@@ -1,6 +1,7 @@
 """Read the virtual gamepad exposed by InputPlumber for the Legion Go 2."""
 
 from functools import lru_cache
+import json
 from pathlib import Path
 import re
 import shlex
@@ -45,16 +46,23 @@ def _read_string(path, interface, name, bus):
     return value
 
 
-def composite(bus=None):
-    name = composite_name()
+def composite_paths(bus=None, *, call=busctl):
+    # A recursive tree can fail on unrelated devices removed mid-switch.
     if bus is None:
-        candidates = busctl("tree", SERVICE, "--list").splitlines()
+        xml, = json.loads(call("--json=short", "call", SERVICE, ROOT,
+                               "org.freedesktop.DBus.Introspectable", "Introspect"))["data"]
     else:
         xml = bus.string_reply(SERVICE, ROOT, "org.freedesktop.DBus.Introspectable", "Introspect")
-        # Decky's bundled Python omits the XML parser. Only accept InputPlumber's
-        # fixed composite object names from the root introspection response.
-        names = re.findall(r"""<node\s+name=["'](CompositeDevice[0-9]+)["']\s*/?>""", xml)
-        candidates = [ROOT + "/" + name for name in names]
+    # Decky's bundled Python omits the XML parser.
+    if not xml.rstrip().endswith("</node>"):
+        raise RuntimeError("Réponse D-Bus incomplète.")
+    names = re.findall(r"""<node\s+name=["'](CompositeDevice[0-9]+)["']\s*/?>""", xml)
+    return [ROOT + "/" + name for name in names]
+
+
+def composite(bus=None):
+    name = composite_name()
+    candidates = composite_paths(bus)
     paths = []
     for line in candidates:
         path = line.strip()

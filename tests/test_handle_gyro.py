@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from backend.handle_gyro import HandleGyro, HandlesUnavailable, read_switch, write_switch
+from backend.handle_gyro import HandleGyro, HandlesInitializing, HandlesUnavailable, read_switch, write_switch
 
 
 class HandleGyroTests(unittest.TestCase):
@@ -79,6 +79,31 @@ class HandleGyroTests(unittest.TestCase):
             self.gyro.apply("right")
             read.assert_called()
         self.assertEqual(self.state(), (False, True))
+
+    def test_native_confirmation_waits_for_both_sides_without_changing_firmware(self):
+        offset = 0
+        self.gyro.suspend_offset = lambda: offset
+        self.gyro.apply("native", verify_native=True)
+        offset += 10
+        self.switches()["right"].write_text("unknown")
+        with self.assertRaises(HandlesInitializing):
+            self.gyro.apply("native", verify_native=True)
+        self.switches()["right"].write_text("false")
+        with patch("backend.handle_gyro.write_switch") as write:
+            self.gyro.apply("native", verify_native=True)
+            write.assert_not_called()
+        self.assertFalse(self.journal.exists())
+        with patch("backend.handle_gyro.read_switch") as read:
+            self.gyro.apply("native", verify_native=True)
+            read.assert_not_called()
+        self.assertEqual(self.state(), (True, False))
+
+    def test_native_confirmation_does_not_skip_new_recovery(self):
+        self.gyro.apply("native", verify_native=True)
+        self.save(self.journal, {"left": False, "right": True})
+        self.gyro.apply("native", verify_native=True)
+        self.assertEqual(self.state(), (False, True))
+        self.assertFalse(self.journal.exists())
 
     def test_retries_a_driver_read_timeout(self):
         with patch.object(Path, "read_text", side_effect=[OSError(errno.ETIMEDOUT, "Timeout"), "true\n"]):

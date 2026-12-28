@@ -2,9 +2,7 @@
 
 import os
 from pathlib import Path
-import select
 import struct
-import time
 
 
 INPUT_EVENT = struct.Struct("@llHHi")
@@ -40,26 +38,16 @@ class KeyboardShortcut:
             except OSError:
                 pass
 
-    def wait(self, duration, on_press):
-        if self.fd is None:
-            self._open()
-        if self.fd is None:
-            time.sleep(duration)
+    def dispatch(self, on_press):
+        try:
+            data = os.read(self.fd, INPUT_EVENT.size * 32)
+        except BlockingIOError:
             return
-
-        deadline = time.monotonic() + duration
-        while (remaining := deadline - time.monotonic()) > 0:
-            try:
-                if not select.select([self.fd], [], [], remaining)[0]:
-                    return
-                data = os.read(self.fd, INPUT_EVENT.size * 32)
-            except BlockingIOError:
-                continue
-            except OSError:
-                self.close()
-                return
-            if not data:
-                self.close()
-                return
-            for _ in range(keyboard_presses(data)):
-                on_press()
+        except OSError:
+            self.close()
+            return
+        if not data:
+            self.close()
+            return
+        for _ in range(keyboard_presses(data)):
+            on_press()

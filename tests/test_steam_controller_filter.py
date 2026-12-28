@@ -99,7 +99,8 @@ class SteamControllerFilterTests(unittest.TestCase):
         self.steam_pid.side_effect = [1234, None]
         with patch("backend.steam_controller_filter.wait_for_steam") as wait:
             self.filter.run(plugin, remove=False)
-        wait.assert_called_once_with(1234)
+        wait.assert_called_once()
+        self.assertEqual(wait.call_args.args, (1234, plugin))
         self.assertEqual(self.ids(), list(CONTROLLERS))
 
     def test_plugin_update_does_not_remove_filter(self):

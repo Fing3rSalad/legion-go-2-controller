@@ -1,16 +1,16 @@
 import { DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField, gamepadSliderClasses } from "@decky/ui";
-import { callable } from "@decky/api";
-import { useEffect, useState } from "react";
+import { addEventListener, callable, removeEventListener } from "@decky/api";
+import { useEffect, useRef, useState } from "react";
 import type { MessageKey } from "./i18n";
-import { applySteamRgb, findSteamRings, RGB_EFFECTS, STEAM_HUE_MAX, steamRgbSettings } from "./steam-rgb";
+import { applySteamRgb, findSteamRings, subscribeSteamRings, RGB_EFFECTS, STEAM_HUE_MAX, steamRgbSettings } from "./steam-rgb";
 import type { RgbChanges, RgbEffect, RgbSettings } from "./steam-rgb";
 
 type RgbStatus = {available: boolean; failed: boolean; steamSupported?: boolean} & Partial<RgbSettings>;
 
 const readDriver = callable<[], RgbStatus>("get_rgb_status");
 const setDriver = callable<[RgbChanges], RgbStatus>("set_rgb_settings");
-const trackDriver = callable<[], RgbStatus>("track_rgb_settings");
-const trackSteamBrightness = callable<[boolean, number], void>("track_steam_rgb_brightness");
+const resumeRgb = callable<[], void>("rgb_resume");
+const trackSteamBrightness = callable<[boolean, number, boolean], void>("track_steam_rgb_brightness");
 const effectLabels: Record<RgbEffect, MessageKey> = {
   monocolor: "rgbStatic", breathe: "rgbBreathing", chroma: "rgbChroma", rainbow: "rgbRainbow",
 };
@@ -26,53 +26,119 @@ const hueStyle = `
   }
 `;
 
-let steamSample: {expires: number; reading: ReturnType<typeof findSteamRings>} | undefined;
+const refreshPanel = new Set<(target?: Rings) => void>();
+type Rings = Awaited<ReturnType<typeof findSteamRings>>;
 
-function readSteamRings(fresh = false) {
-  const now = performance.now();
-  if (fresh || !steamSample || now >= steamSample.expires) {
-    steamSample = {expires: now + 1500, reading: findSteamRings()};
+async function remember(target: Rings, explicit = false) {
+  const ring = target?.ring;
+  if (ring?.supports_brightness && typeof ring.enabled === "boolean"
+      && typeof ring.brightness === "number" && ring.brightness >= 0 && ring.brightness <= 1) {
+    await trackSteamBrightness(ring.enabled, Math.round(ring.brightness * 100), explicit);
   }
-  return steamSample.reading;
 }
 
 export function watchSteamRgb() {
   let active = true;
+  let revision = 0;
+  let suspended = false;
   let timer: ReturnType<typeof setTimeout>;
-  const sample = async () => {
-    try {
-      const target = await readSteamRings();
-      const ring = target?.ring;
-      if (active && ring?.supports_brightness && typeof ring.enabled === "boolean"
-          && typeof ring.brightness === "number" && ring.brightness >= 0 && ring.brightness <= 1) {
-        await trackSteamBrightness(ring.enabled, Math.round(ring.brightness * 100));
-      }
-    } catch {
-      // The service and Decky backend can become available independently during startup.
-    } finally {
-      if (active) timer = setTimeout(sample, 2000);
+  let subscription: ReturnType<typeof subscribeSteamRings>;
+  let startup: ReturnType<typeof setTimeout>;
+  const startupDelays = [1000, 3000];
+  const report = (error: unknown) => console.warn("Legion RGB:", error);
+  const refresh = async (restore = 0, replay = false): Promise<void> => {
+    if (!active || suspended) return;
+    const id = ++revision;
+    const target = await findSteamRings();
+    if (!active || suspended || id !== revision) return;
+    // The driver and Steam can disagree after resume. Recheck Steam before
+    // changing only its brightness, never re-enable a disabled ring.
+    if (restore > 0 && target?.ring.enabled && target.ring.supports_brightness
+        && (target.ring.brightness === 0 || (replay && target.ring.brightness !== undefined
+            && Math.round(target.ring.brightness * 100) === restore))) {
+      await applySteamRgb(target, {brightness: restore});
+      if (active && id === revision) await refresh();
+      return;
+    }
+    await remember(target);
+    if (active && id === revision) refreshPanel.forEach(listener => listener(target));
+  };
+  const changed = () => {
+    if (!active || suspended) return;
+    ++revision;
+    clearTimeout(timer);
+    timer = setTimeout(() => void refresh().catch(report), 80);
+  };
+  const connect = () => {
+    if (subscription || !active) return;
+    clearTimeout(startup);
+    try { subscription = subscribeSteamRings(changed); } catch (error) { report(error); }
+    // Decky can initialize before Steam registers the LED service.
+    if (!subscription) {
+      const delay = startupDelays.shift();
+      if (delay) startup = setTimeout(() => { connect(); changed(); }, delay);
     }
   };
-  void sample();
-  return () => {active = false; clearTimeout(timer);};
+  const resume = () => {
+    if (!active) return;
+    clearTimeout(timer);
+    suspended = false;
+    connect();
+    void resumeRgb().catch(report);
+  };
+  const suspend = () => {
+    suspended = true;
+    ++revision;
+    clearTimeout(timer);
+    // Also release the guard if the user cancels the suspend request.
+    timer = setTimeout(resume, 15000);
+  };
+  const recovered = addEventListener<[number, boolean]>("rgb_resume", (brightness, replay) => {
+    if (!active) return;
+    clearTimeout(timer);
+    suspended = false;
+    connect();
+    void refresh(brightness, replay).catch(report);
+  });
+  const system = globalThis.SteamClient?.System;
+  const hooks: {unregister(): void}[] = [];
+  try {
+    const before = system?.RegisterForOnSuspendRequest?.(suspend);
+    if (before) hooks.push(before);
+    const after = system?.RegisterForOnResumeFromSuspend?.(resume);
+    if (after) hooks.push(after);
+  } catch (error) { report(error); }
+  const visible = () => {
+    if (!document.hidden) { connect(); changed(); }
+  };
+  document.addEventListener("visibilitychange", visible);
+  window.addEventListener("pagehide", resume);
+  connect();
+  void refresh().catch(report);
+  return () => {
+    active = false;
+    clearTimeout(startup);
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("pagehide", resume);
+    removeEventListener("rgb_resume", recovered);
+    hooks.forEach(hook => hook.unregister());
+    subscription?.unregister();
+  };
 }
 
-async function readRgb(fresh = false): Promise<RgbStatus> {
-  const steam = await readSteamRings(fresh);
-  return steam ? {...steamRgbSettings(steam), available:true, failed:false} : readDriver();
+function steamStatus(target: NonNullable<Rings>): RgbStatus {
+  return {...steamRgbSettings(target), available:true, failed:false};
 }
 
 async function setRgb(changes: RgbChanges): Promise<RgbStatus> {
-  const steam = await readSteamRings(true);
+  const steam = await findSteamRings();
   if (!steam) return setDriver(changes);
-  try {
-    await applySteamRgb(steam, changes);
-    await trackDriver();
-    return readRgb(true);
-  } catch (error) {
-    console.error("Legion Go 2 Controller:", error);
-    return {...await readRgb(true), failed: true};
-  }
+  await applySteamRgb(steam, changes);
+  const updated = await findSteamRings();
+  if (!updated) throw new Error("Steam LED state unavailable after edit");
+  await remember(updated, changes.brightness !== undefined || changes.enabled !== undefined);
+  return steamStatus(updated);
 }
 
 export function RgbSection({t, expanded, visible}: {
@@ -83,37 +149,53 @@ export function RgbSection({t, expanded, visible}: {
   const [applying, setApplying] = useState<RgbChanges>();
   const [failure, setFailure] = useState<"read" | "action">();
 
+  const revision = useRef(0);
+  const writing = useRef(false);
+  const accept = (value: RgbStatus) => {
+    setStatus(previous => value.available || !previous?.available ? value : previous);
+  };
+
   useEffect(() => {
-    if (!visible || applying) return;
+    if (!visible || !expanded) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
+    const refresh = async (target?: Rings) => {
+      if (writing.current) return;
+      const id = ++revision.current;
       try {
-        const value = await readRgb();
-        if (active) {
-          setStatus(value);
-          setFailure(previous => previous === "read" ? undefined : previous);
+        const steam = target ?? await findSteamRings();
+        if (!active || id !== revision.current) return;
+        const value = steam ? steamStatus(steam) : await readDriver();
+        if (active && id === revision.current) {
+          accept(value);
+          setFailure(previous => value.available ? (previous === "read" ? undefined : previous) : "read");
         }
       } catch {
-        if (active) setFailure(previous => previous ?? "read");
-      } finally {
-        if (active) timer = setTimeout(refresh, 2000);
+        if (active && id === revision.current) setFailure(previous => previous ?? "read");
       }
     };
+    refreshPanel.add(refresh);
     void refresh();
-    return () => {active = false; clearTimeout(timer);};
-  }, [visible, applying]);
+    return () => {active = false; refreshPanel.delete(refresh);};
+  }, [visible, expanded]);
 
   useEffect(() => {
     if (applying || !Object.keys(draft).length) return;
     const timer = setTimeout(() => {
+      writing.current = true;
+      ++revision.current;
       setApplying(draft);
       setDraft({});
       setFailure(undefined);
       void setRgb(draft).then(value => {
-        setStatus(value);
-        setFailure(value.failed ? "action" : undefined);
-      }).catch(() => setFailure("action")).finally(() => setApplying(undefined));
+        accept(value);
+        setFailure(value.failed || !value.available ? "action" : undefined);
+      }).catch(error => {
+        console.warn("Legion RGB: edit failed", Object.keys(draft), error);
+        setFailure("action");
+      }).finally(() => {
+        writing.current = false;
+        setApplying(undefined);
+      });
     }, 180);
     return () => clearTimeout(timer);
   }, [applying, draft]);

@@ -1,15 +1,19 @@
 """Apply gyro and button mappings to the active InputPlumber profile."""
 
 import json
+import os
 import re
+import time
 import uuid
 from pathlib import Path
 
 import yaml
 
 if __package__:
+    from .targets import composite_paths
     from .button_keys import BUTTON_SOURCES, target_events
 else:
+    from targets import composite_paths
     from button_keys import BUTTON_SOURCES, target_events
 
 
@@ -17,6 +21,8 @@ SERVICE = "org.shadowblip.InputPlumber"
 IFACE = "org.shadowblip.Input.CompositeDevice"
 JOURNAL = Path("/run/legion-go-2-gyro-profile.json")
 PROFILE_PREFIX = "Legion Go 2 Gyro Selector "
+BUTTON_COPY = Path("/run/legion-go-2-buttons.json")
+COPY_SUFFIX = " OGUI"
 IMU_FIELDS = ("gyroscope", "accelerometer")
 
 
@@ -84,8 +90,8 @@ def recover(busctl, owner):
     if not re.fullmatch(re.escape(PROFILE_PREFIX) + r"[0-9a-f]{32}", name):
         raise RuntimeError("Identifiant du profil gyro invalide.")
     if owner() == entry["owner"]:
-        paths = {line.strip() for line in busctl("tree", SERVICE, "--list").splitlines()}
-        if path in paths and _read(busctl, path, "get-property", "ProfileName") == name:
+        paths = composite_paths(call=busctl)
+        if path in paths and _read(busctl, path, "get-property", "ProfileName") in (name, name + COPY_SUFFIX):
             original = entry["profile"]
             original_path = Path(entry["profile_path"])
             try:
@@ -115,26 +121,97 @@ class ProfileRouting:
         self.mute_gyro = mute_gyro
         self.buttons = buttons
         self.name = PROFILE_PREFIX + uuid.uuid4().hex
+        self.copy_verified = False
+        self.copy_conflict = False
+        self.overlay_path = None
         self.profile_name = profile_name or (lambda path: _read(busctl, path, "get-property", "ProfileName"))
 
-    def ensure(self):
-        """Apply the IMU mappings to the latest OpenGamepadUI profile when needed."""
+    def _active_name(self):
         if self.owner() != self.original_owner:
             raise RuntimeError("InputPlumber a redémarré pendant le relais gyro.")
-        name = self.profile_name(self.path)
+        return self.profile_name(self.path)
+
+    def ensure(self, *, retry_overlay=True):
+        """Apply the IMU mappings to the latest OpenGamepadUI profile when needed."""
+        name = self._active_name()
+        # On focus changes OGUI can briefly reload the previous worker's
+        # copy before releasing it. Never adopt it or use it as a base.
+        if (not self.mute_gyro and self.buttons and name != self.name + COPY_SUFFIX
+                and re.fullmatch(re.escape(PROFILE_PREFIX) + r"[0-9a-f]{32}" + COPY_SUFFIX, name)):
+            stale = name
+            self.copy_conflict = True
+            for delay in (0.025, 0.05, 0.1, 0.2, 0.4):
+                time.sleep(delay)
+                name = self._active_name()
+                if name != stale:
+                    break
         if name == self.name:
+            self.copy_verified = False
+            return False
+        if name == self.name + COPY_SUFFIX:
+            if not self.copy_verified:
+                active = _profile(self.busctl, self.path)
+                if not mappings_match(active, self.buttons):
+                    expected = build_profile(active, self.name, False, self.buttons)
+                    BUTTON_COPY.unlink(missing_ok=True)
+                    if self.owner() != self.original_owner or _profile(self.busctl, self.path) != active:
+                        raise RuntimeError("Le profil InputPlumber a changé durant la vérification.")
+                    _load_yaml(self.busctl, self.path, expected)
+                    return True
+                self.copy_verified = True
             return False
         if name.startswith(PROFILE_PREFIX):
             raise RuntimeError("Un autre profil gyro temporaire est déjà actif.")
         profile_path = Path(_read(self.busctl, self.path, "get-property", "ProfilePath"))
         original = _profile(self.busctl, self.path)
+        # OGUI can load the old and new target overlays a few ms apart.
+        # Discard mixed snapshots before writing the recovery journal.
+        if not self.mute_gyro and self.buttons:
+            if Path(_read(self.busctl, self.path, "get-property", "ProfilePath")) != profile_path:
+                if retry_overlay:
+                    return self.ensure(retry_overlay=False)
+                raise RuntimeError("Le profil InputPlumber a changé durant la préparation.")
         if not profile_path.is_absolute() or normalize(original) != normalize(yaml.safe_load(profile_path.read_bytes())):
             raise RuntimeError("Le profil actif diffère du fichier de restauration.")
+        if self.copy_conflict or (self.overlay_path is not None and self.overlay_path != profile_path):
+            # OGUI may reject the old request while switching targets and
+            # cache its label. Give the new overlay its own identity.
+            self.name = PROFILE_PREFIX + uuid.uuid4().hex
+            self.copy_conflict = False
         candidate = build_profile(original, self.name, self.mute_gyro, self.buttons)
+        if not self.mute_gyro:
+            BUTTON_COPY.unlink(missing_ok=True)
+            self.copy_verified = False
         if self.owner() != self.original_owner or _profile(self.busctl, self.path) != original:
             raise RuntimeError("Le profil InputPlumber a changé durant la préparation.")
         self.atomic_json(JOURNAL, {"path": self.path, "owner": self.original_owner,
                                   "name": self.name, "profile": original,
                                   "profile_path": str(profile_path)})
         _load_yaml(self.busctl, self.path, candidate)
+        if not self.mute_gyro and self.buttons:
+            self.overlay_path = profile_path
+            self._publish_buttons(profile_path, original)
         return True
+
+    def _publish_buttons(self, path, original):
+        # Publish only the configured rules. The recovery journal stays root-only.
+        match = re.fullmatch(r"global_default_overlay_(deck-uhid|ds5-edge|xbox-elite|hori-steam)\.json", path.name)
+        if not match or original.get("name") != "OpenGamepadUI Default":
+            return
+        rules = build_profile({"mapping": []}, "", False, self.buttons)["mapping"]
+        try:
+            self.atomic_json(BUTTON_COPY, {"pid": os.getpid(), "target": match[1],
+                                          "name": self.name + COPY_SUFFIX, "mapping": rules})
+            BUTTON_COPY.chmod(0o644)
+        except OSError:
+            BUTTON_COPY.unlink(missing_ok=True)
+
+
+def mappings_match(active, buttons):
+    rules = build_profile({"mapping": []}, "", False, buttons)["mapping"]
+    for rule in rules:
+        targets = [m.get("target_events") for m in active["mapping"]
+                   if normalize(m["source_event"]) == rule["source_event"]]
+        if normalize(targets) != [rule["target_events"]]:
+            return False
+    return True

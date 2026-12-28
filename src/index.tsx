@@ -1,5 +1,5 @@
 import { ButtonItem, ConfirmModal, DropdownItem, Field, ModalRoot, PanelSection, PanelSectionRow, SliderField, ToggleField, showModal, staticClasses } from "@decky/ui";
-import { definePlugin, callable } from "@decky/api";
+import { definePlugin, callable, addEventListener, removeEventListener } from "@decky/api";
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from "react";
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { useTranslation } from "./i18n";
@@ -10,6 +10,7 @@ import { FanSection } from "./fan";
 import { VibrationSection, type VibrationField, type VibrationOverrides } from "./vibration";
 import { FpsMouseSection } from "./fps-mouse";
 import { watchActiveGame, type Button, type Controller } from "./game-profile";
+import { UpdateButton } from "./update";
 import { SettingsSection } from "./settings-section";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
@@ -21,6 +22,7 @@ type PluginStatus = Status & ProfileStatus & {
   steamFilterState: "ready" | "pending" | "unverified" | null;
   steamFilterScheduleFailed: boolean;
   fanHandoffPending: boolean;
+  retryOguiMs?: number;
   vibrationRevision: number;
   cpuProfile: { disabled: boolean; error: boolean; pending?: boolean; scope: string | null; available: boolean };
   gyroDsu: {installed: boolean; enabled: boolean; blocked: boolean; running: boolean;
@@ -89,21 +91,11 @@ const remappableButtons = [
 const functionKeys = Array.from({length:12}, (_value,index) => ({label:`F${index+1}`, data:`F${index+1}`}));
 
 function LegionGoIcon() {
-  return <svg viewBox="0 0 40 22" width="30" height="22" fill="none" stroke="currentColor"
-    strokeWidth="1.18" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M7 2.3 3.6 3.55C1.9 4.2 1 5.6 1 7.4v6.15c0 2.55.8 4 2.3 4.9L7 20h26l3.7-1.55c1.5-.9 2.3-2.35 2.3-4.9V7.4c0-1.8-.9-3.2-2.6-3.85L33 2.3Z"/>
-    <path d="M7 2.3V20m26-17.7V20"/>
-    <rect x="8.7" y="4.1" width="22.6" height="14.125" rx=".8" strokeWidth=".95"/>
-    <circle cx="3.95" cy="8" r="1.4" strokeWidth="1"/>
-    <path d="M2.95 12.35h2.6m-1.3-1.3v2.6M4 16h1.35M4 17.7h1.35" strokeWidth="1"/>
-    <circle cx="35.85" cy="11.55" r="1.4" strokeWidth="1"/>
-    <rect x="34.4" y="14.55" width="2.9" height="3.05" rx=".55" strokeWidth=".95"/>
-    <g fill="currentColor" stroke="none">
-      <circle cx="36" cy="5.25" r=".63"/>
-      <circle cx="37.25" cy="6.55" r=".63"/>
-      <circle cx="36" cy="7.85" r=".63"/>
-      <circle cx="34.75" cy="6.55" r=".63"/>
-    </g>
+  const segment = "M13.45 23.91A12 12 0 0 0 23.04 7.3L18.66 9.83A7 7 0 0 1 13.45 18.85Z";
+  return <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+    <path d={segment}/>
+    <path d={segment} transform="rotate(120 12 12)"/>
+    <path d={segment} transform="rotate(240 12 12)"/>
   </svg>;
 }
 
@@ -188,12 +180,24 @@ function Modules({initial, onStatus, closeModal}: {
   useEffect(() => {
     if (pending || (!status.fanHandoffPending && !cpuHandoff)) return;
     let active = true;
-    const timer = setInterval(() => {
-      void getStatus(false).then(next => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      clearTimeout(timer);
+      try {
+        const next = await getStatus(false);
         if (active && !busy.current) setStatus(next);
-      }).catch(() => undefined);
-    }, 1000);
-    return () => {active = false; clearInterval(timer);};
+        if (active && next.retryOguiMs) timer = setTimeout(refresh, next.retryOguiMs);
+      } catch {
+        if (active) timer = setTimeout(refresh, 3000);
+      }
+    };
+    const handler = addEventListener<[]>("panel_changed", refresh);
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      removeEventListener("panel_changed", handler);
+    };
   }, [pending, status.fanHandoffPending, cpuHandoff]);
   const change = async (name: ModuleName, enabled: boolean) => {
     if (busy.current) return;
@@ -427,7 +431,9 @@ function Content({syncWatchers, readCachedStatus}: {
     if (busy) return;
     let alive = true;
     let reading = false;
-    let refreshOgui = firstStatus.current;
+    let refreshOgui = firstStatus.current || panelVisible;
+    let queued = false;
+    let retryMs: number | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const update = async (read: () => Promise<PluginStatus>) => {
       const revision = statusRevision.current;
@@ -435,16 +441,20 @@ function Content({syncWatchers, readCachedStatus}: {
         const next = await read();
         if (!alive || statusRevision.current !== revision) return;
         setStatus(next);
+        retryMs = next.retryOguiMs;
         setStatusConfirmed(true);
         syncWatchers(next);
         setFailure(previous => previous === "read" ? undefined : previous);
       } catch (error) {
         if (!alive || statusRevision.current !== revision) return;
+        retryMs = 3000;
         setFailure(previous => previous ?? "read");
         console.error("Legion Go 2 Controller:", error);
       }
     };
-    const poll = async () => {
+    const refresh = async () => {
+      if (reading) { queued = true; return; }
+      queued = false;
       clearTimeout(timer);
       reading = true;
       if (firstStatus.current) {
@@ -457,21 +467,23 @@ function Content({syncWatchers, readCachedStatus}: {
       refreshOgui = false;
       await update(() => getStatus(force));
       reading = false;
-      if (alive) timer = setTimeout(poll, refreshOgui ? 0 : 1000);
+      if (alive && (queued || refreshOgui || retryMs)) timer = setTimeout(refresh, queued || refreshOgui ? 0 : retryMs);
     };
     const onVisible = () => {
       if (document.hidden) return;
       refreshOgui = true;
-      if (!reading) void poll();
+      void refresh();
     };
-    void poll();
+    const handler = addEventListener<[]>("panel_changed", refresh);
+    void refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
       clearTimeout(timer);
+      removeEventListener("panel_changed", handler);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  },[busy, syncWatchers]);
+  },[busy, syncWatchers, panelVisible]);
   const invoke = useCallback(async (fn:()=>Promise<PluginStatus>) => {
     statusRevision.current += 1;
     setBusy(true);setFailure(undefined);
@@ -768,8 +780,7 @@ function Content({syncWatchers, readCachedStatus}: {
     </PanelSection>}
     <PanelSection>
       <PanelSectionRow>
-        <Field description={<span style={{display:"block", width:"100%", textAlign:"center"}}>v1.3.1</span>}
-          focusable={false} bottomSeparator="none"/>
+        <UpdateButton visible={panelVisible} t={t}/>
       </PanelSectionRow>
     </PanelSection>
   </div>;

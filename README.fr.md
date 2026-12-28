@@ -97,9 +97,14 @@ Le bouton **Réglages système → Sélection des modules** permet de masquer et
 
 ## Profils par jeu
 
+> [!WARNING]
+> **Configure tes profils par jeu dans Decky et garde le profil global dans OpenGamepadUI (OGUI).** Un profil de manette propre à un jeu dans OGUI peut prendre le dessus sur la manette virtuelle et les boutons choisis dans le plugin.
+>
+> En mode Jeu, OGUI enregistre automatiquement les modifications quand tu quittes ses réglages de manette. Même si l’overlay affiche le jeu en cours, changer de manette peut modifier le réglage global. Pour limiter ce changement au jeu en cours, active **Utiliser un profil de jeu** dans Decky.
+
 Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB, de ventilation et de protection de la batterie restent globaux.
 
-Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de manette reste soumis aux réglages de chaque jeu dans OpenGamepadUI.
+Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu.
 
 La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux modifiés dans Decky sont réappliqués au démarrage.
 
@@ -120,6 +125,8 @@ En haut du panneau, **Batterie des contrôleurs** affiche un dessin et le niveau
 ## Journal de diagnostic
 
 Dans **Réglages système → Sélection des modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
+
+Le rapport conserve les 80 dernières transitions de la session en mémoire. Pour comprendre un retour au profil global, repère la sortie du jeu (`steam`), la cible attendue (`target.expected`) et sa confirmation par InputPlumber. Une confirmation tardive apparaît sous `target.confirmed_late`. Les temps sont exprimés en millisecondes depuis le chargement du plugin, hors veille. Les compteurs distinguent les signaux reçus des réveils du superviseur, qui peut traiter plusieurs signaux ensemble. Exporte le rapport avant de recharger Decky.
 
 ## Boutons supplémentaires
 

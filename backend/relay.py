@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import ctypes as C
 import errno
 import fcntl
+import importlib.util
 import json
 import tempfile
 import math
@@ -24,6 +25,16 @@ import sys
 import time
 import threading
 from pathlib import Path
+
+if __package__:
+    from . import targets
+elif __name__ == "__main__":
+    import targets
+else:
+    # Decky loads relay.py by filename without adding its directory to sys.path.
+    _spec = importlib.util.spec_from_file_location("gyro_selector_targets", Path(__file__).with_name("targets.py"))
+    targets = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(targets)
 
 class RelayError(RuntimeError):
     def __init__(self, ui_status, detail):
@@ -93,9 +104,11 @@ def write_map(path, mapping):
 def owner():
     return busctl("call", DBUS_SERVICE, DBUS_PATH, DBUS_SERVICE, "GetNameOwner", "s", SERVICE)
 
+def _composite_paths():
+    return targets.composite_paths(call=busctl)
+
 def discover(require_motion_target=True, *, composite_name="Lenovo Legion Go 2"):
-    paths = [p for p in busctl("tree", SERVICE, "--list").splitlines()
-             if re.fullmatch(r"/org/shadowblip/InputPlumber/CompositeDevice\d+", p.strip())]
+    paths = _composite_paths()
     candidates = []
     for path in paths:
         path = path.strip()
@@ -348,7 +361,7 @@ def recover():
     # Après un débranchement, l'ancien objet composite peut disparaître.
     # Ne pas écrire ses filtres sur un nouvel objet : oublier uniquement un
     # journal dont l'objet est absent d'un inventaire D-Bus réussi.
-    paths = {p.strip() for p in busctl("tree", SERVICE, "--list").splitlines()}
+    paths = _composite_paths()
     if path not in paths:
         JOURNAL.unlink()
         return
@@ -560,26 +573,87 @@ class Timing:
 
 def run_buttons_only(profile_route, buttons, seconds):
     from steam_keyboard import KeyboardShortcut
-    from targets import composite
 
     keyboard = KeyboardShortcut() if "SteamKeyboard" in buttons.values() else None
     sd = SD()
     try:
-        routing = profile_route.ProfileRouting(composite(), owner(), busctl, sd.inputplumber_owner, atomic_json,
-                                               mute_gyro=False, buttons=buttons, profile_name=sd.profile_name)
-        start = time.monotonic()
-        while not STOP and (not seconds or time.monotonic() - start < seconds):
-            if routing.ensure():
-                print("BUTTONS ACTIVE", flush=True)
-            if keyboard is None:
-                time.sleep(.5)
-            else:
-                keyboard.wait(.5, lambda: print("OPEN STEAM KEYBOARD", flush=True))
+        from system_events import SystemEvents
+
+        # A signal must interrupt even an indefinite wait (Python retries select).
+        read_fd, write_fd = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        previous = signal.set_wakeup_fd(write_fd)
+        events = None
+        retry_at = 0
+
+        def subscribe():
+            nonlocal events, retry_at
+            try:
+                events = SystemEvents()
+                events.drain()
+            except (OSError, AttributeError) as error:
+                if events:
+                    events.close()
+                events = None
+                if not retry_at:
+                    print(f"DBus subscription unavailable: {error}", flush=True)
+                retry_at = time.monotonic() + 2
+
+        try:
+            subscribe()
+            # Recursive busctl tree can fail on disappearing virtual devices.
+            # Only inspect the root and the matching composite via this bus.
+            routing = profile_route.ProfileRouting(targets.composite(sd), sd.inputplumber_owner(), busctl, sd.inputplumber_owner, atomic_json,
+                                                   mute_gyro=False, buttons=buttons, profile_name=sd.profile_name)
+            deadline = time.monotonic() + seconds if seconds else None
+            check_profile = True
+            while not STOP:
+                if check_profile and routing.ensure():
+                    print("BUTTONS ACTIVE", flush=True)
+                check_profile = False
+                readers = [read_fd]
+                timeout = None if events else max(0, retry_at - time.monotonic())
+                if events:
+                    readers.append(events.fd)
+                if keyboard:
+                    if keyboard.fd is None:
+                        keyboard._open()
+                    if keyboard.fd is not None:
+                        readers.append(keyboard.fd)
+                    elif events:
+                        timeout = 2
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    timeout = min(timeout, remaining) if timeout is not None else remaining
+                ready = select.select(readers, [], [], timeout)[0]
+                if read_fd in ready:
+                    os.read(read_fd, 4096)
+                if STOP:
+                    break
+                if keyboard and keyboard.fd in ready:
+                    keyboard.dispatch(lambda: print("OPEN STEAM KEYBOARD", flush=True))
+                if events is None and time.monotonic() >= retry_at:
+                    subscribe()
+                    check_profile = True
+                elif events and events.fd in ready:
+                    check_profile = bool(events.drain())
+        finally:
+            signal.set_wakeup_fd(previous)
+            os.close(read_fd)
+            os.close(write_fd)
+            if events:
+                events.close()
     finally:
         if keyboard is not None:
             keyboard.close()
         sd.close()
-        if profile_route.recover(busctl, owner):
+        profile_route.BUTTON_COPY.unlink(missing_ok=True)
+        # The temporary profile and /run journal disappear with the system.
+        from system_events import system_stopping
+        if STOP and system_stopping():
+            print("System shutdown: leaving temporary profile to InputPlumber teardown.", flush=True)
+        elif profile_route.recover(busctl, owner):
             print("Profil OpenGamepadUI restauré.", flush=True)
 
 

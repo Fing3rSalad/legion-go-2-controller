@@ -1,4 +1,4 @@
-import { callable } from "@decky/api";
+import { addEventListener, callable, removeEventListener } from "@decky/api";
 import {
   ButtonItem, ConfirmModal, DropdownItem, Field, ModalRoot, PanelSection, PanelSectionRow,
   SliderField, ToggleField, showModal,
@@ -63,7 +63,7 @@ export function FanSection({t, visible}: {t: Translate; visible: boolean}) {
         if (active && request === revision.current) {
           setStatus(result);
           setFailure(previous => previous === "read" ? undefined : previous);
-          retry = result.enabled || result.releasing;
+
         }
       } catch {
         if (active && request === revision.current) {
@@ -74,8 +74,19 @@ export function FanSection({t, visible}: {t: Translate; visible: boolean}) {
         if (active && !busy.current && request === revision.current && retry) timer = setTimeout(refresh, 3000);
       }
     };
+    const handler = addEventListener<[FanStatus]>("fan_status", next => {
+      if (!active || busy.current) return;
+      ++revision.current;
+      clearTimeout(timer);
+      setStatus(next);
+      setFailure(previous => previous === "read" ? undefined : previous);
+    });
     void refresh();
-    return () => {active = false; clearTimeout(timer);};
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      removeEventListener("fan_status", handler);
+    };
   }, [visible, pending]);
 
   const toggle = async (enabled: boolean) => {
@@ -196,23 +207,11 @@ function FanSettings({t, initial, onStatus, closeModal}: {
 
   useEffect(() => {
     if (pending) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      try {
-        const next = await getStatus();
-        if (active) {
-          setStatus(next);
-          onStatus(next);
-        }
-      } catch {
-        if (active) setFailure(true);
-      } finally {
-        if (active) timer = setTimeout(refresh, 3000);
-      }
-    };
-    timer = setTimeout(refresh, 1500);
-    return () => { active = false; clearTimeout(timer); };
+    const handler = addEventListener<[FanStatus]>("fan_status", next => {
+      setStatus(next);
+      onStatus(next);
+    });
+    return () => { removeEventListener("fan_status", handler); };
   }, [onStatus, pending]);
 
   const current = {...status, ...changes};

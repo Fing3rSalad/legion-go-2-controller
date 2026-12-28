@@ -1,10 +1,11 @@
+import errno
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from backend.vibration import FpsDpi, Vibration
+from backend.vibration import FpsDpi, Vibration, controller_event
 
 
 class VibrationTests(unittest.TestCase):
@@ -99,11 +100,57 @@ class VibrationTests(unittest.TestCase):
         self.vibration.retiring = True
         self.assertFalse(self.vibration.apply_profile({"intensity": "off"}))
         with patch.object(self.vibration, "device", side_effect=[None] * 11 + [self.device]), \
+                patch("backend.vibration.event_socket"), patch("backend.vibration.controller_event", return_value=True) as event, \
                 patch("backend.vibration.time.sleep") as wait:
             self.vibration.restore_when_available(self.vibration.owner)
-        self.assertEqual(wait.call_count, 11)
+        self.assertEqual(event.call_count, 11)
+        wait.assert_not_called()
         self.assertEqual(self.intensity.read_text().strip(), "medium")
         self.assertFalse(self.journal.exists())
+
+    def test_hid_events_filter_virtual_and_untrusted_devices(self):
+        sock = Mock()
+        for header, pid, expected in [
+            (b"bind@/devices/controller-61EB", 0, True),
+            (b"unbind@/devices/controller-61ED", 0, True),
+            (b"change@/devices/controller-61EB", 0, False),
+            (b"bind@/devices/0003:054C:0DF2.0032", 0, False),
+            (b"bind@/devices/controller-61EB", 123, False),
+        ]:
+            sock.recvfrom.return_value = (header + b"\0SUBSYSTEM=hid\0", (pid, 1))
+            self.assertEqual(controller_event(sock), expected)
+
+    def test_transient_io_error_recovers_without_rewriting_correct_value(self):
+        from backend import vibration
+        original = vibration.read_setting
+        calls = []
+
+        def read(path):
+            calls.append(path)
+            if len(calls) == 1:
+                raise OSError(errno.EIO, "reset")
+            return original(path)
+
+        with patch("backend.vibration.read_setting", side_effect=read), \
+                patch.object(Path, "write_text") as write, patch("backend.vibration.time.sleep") as wait:
+            self.assertTrue(self.vibration.apply_profile({}, global_settings={"intensity": "medium"}))
+        wait.assert_called_once()
+        write.assert_not_called()
+        self.vibration.logger.warning.assert_not_called()
+
+    def test_permanent_io_error_is_bounded_and_identifies_attribute(self):
+        with patch.object(Path, "write_text", side_effect=lambda *a, **k: self._fail_write()), \
+                patch("backend.vibration.time.sleep") as wait:
+            self.assertFalse(self.vibration.apply_profile({}, global_settings={"intensity": "low"}))
+        self.assertEqual(wait.call_count, 3)
+        self.vibration.logger.warning.assert_called_once()
+        message = str(self.vibration.logger.warning.call_args.args[1])
+        self.assertIn("rumble_intensity", message)
+        self.assertIn("write", message)
+
+    @staticmethod
+    def _fail_write():
+        raise OSError(errno.EIO, "reset")
 
     def test_reapplies_saved_global_values_after_a_driver_reset(self):
         global_settings = {"touchpad": True, "intensity": "high"}

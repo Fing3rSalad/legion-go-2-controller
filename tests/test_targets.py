@@ -14,7 +14,7 @@ class CompositeDetectionTests(unittest.TestCase):
         self.go1 = f"{targets.ROOT}/CompositeDevice0"
         self.go2 = f"{targets.ROOT}/CompositeDevice1"
         self.bus = Mock()
-        self.bus.string_reply.return_value = '<node name="CompositeDevice0"/><node name="CompositeDevice1"/>'
+        self.bus.string_reply.return_value = '<node><node name="CompositeDevice0"/><node name="CompositeDevice1"/></node>'
         names = {self.go1: "Lenovo Legion Go", self.go2: "Lenovo Legion Go 2"}
         self.bus.string_property.side_effect = lambda path, *_: names[path]
 

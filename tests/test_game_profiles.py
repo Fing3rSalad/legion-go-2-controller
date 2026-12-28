@@ -10,6 +10,24 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux inotify")
+class SteamExitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_new_complete_matching_removal_ends_the_session(self):
+        import os
+        from backend.game_profiles import wait_for_exit
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "gameprocess_log.txt"
+            path.write_bytes(b"[old] Remove -2 from running list\n")
+            task = asyncio.create_task(wait_for_exit(path, 4294967294, os.getuid()))
+            await asyncio.sleep(0)
+            with path.open("ab", buffering=0) as stream:
+                stream.write(b"[now] Remove 42 from running list\n[now] Remove -2 from run")
+                await asyncio.sleep(.03)
+                self.assertFalse(task.done())
+                stream.write(b"ning list\r\n")
+                await asyncio.wait_for(task, 1)
+
+
 class GameProfileTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.settings = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -55,6 +73,7 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
 
         p._refresh_target = target
         p._ogui_call = AsyncMock(side_effect=ogui)
+        self.enterContext(patch.object(backend.system_events, "watch", new_callable=AsyncMock))
         p._supervise = AsyncMock()
         p._watch_fan = AsyncMock()
         p._start = AsyncMock()
@@ -68,6 +87,38 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
 
+    async def test_gyro_initialization_uses_latest_mode_without_rescanning_targets(self):
+        p = self.plugin
+        p._refresh_target = AsyncMock()
+        p._apply_gyro_filter.side_effect = [self.backend.handle_gyro.HandlesInitializing(), None]
+        with patch.object(asyncio, "sleep", new_callable=AsyncMock):
+            await p._refresh_gyro()
+            self.assertEqual(p.message, "gyroInitializing")
+            p.mode = "left"
+            await p.gyro_retry
+        self.assertEqual(p.message, "leftActive")
+        trace = p.trace.snapshot()
+        self.assertEqual(trace["counts"]["retry.gyroInitializing"], 1)
+        self.assertEqual([e["result"] for e in trace["events"] if e["event"] == "gyro"][-2:],
+                         ["gyroInitializing", "leftActive"])
+        p._refresh_target.assert_not_called()
+        self.assertIsNone(p.gyro_retry)
+
+    async def test_unknown_gyro_retries_are_bounded_and_coalesced(self):
+        p = self.plugin
+        p._apply_gyro_filter.reset_mock()
+        p._apply_gyro_filter.side_effect = self.backend.handle_gyro.HandlesInitializing()
+        with patch.object(asyncio, "sleep", new_callable=AsyncMock):
+            async with p.lock:
+                await p._refresh_gyro()
+                task = p.gyro_retry
+                await p._refresh_gyro()
+                self.assertIs(task, p.gyro_retry)
+            await task
+        self.assertIsNone(p.gyro_retry)
+        self.assertEqual(p._apply_gyro_filter.call_count, 12)
+        self.assertEqual(p.message, "gyroInitializing")
+
     async def test_cpu_override_leaves_unconfigured_games_on_global_settings(self):
         plugin = self.plugin
         await plugin.set_active_game(744, "Game")
@@ -80,6 +131,13 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.cpu_policy["global"])
         await plugin.set_active_game(800, "Unconfigured")
         self.assertFalse(plugin._result()["cpuProfile"]["disabled"])
+        self.assertEqual(self.cpu_policy["games"], {})
+        await plugin.set_active_game(744, "Game")
+        self.assertEqual(self.cpu_policy["games"], {"744": False})
+        await plugin.set_active_game(744, "Game", reason="lifetime")
+        await plugin.set_active_game(None, "", reason="removed")
+        self.assertEqual(self.cpu_policy["games"], {})
+        self.assertEqual(plugin.profiles["744"]["cpu"], {"boost": False})
         await plugin.set_active_game(744, "Game")
         await plugin.set_game_profile_enabled(744, False)
         self.assertEqual(self.cpu_policy["games"], {})
@@ -100,7 +158,8 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cpu_policy["games"], {})
         await plugin.set_active_game(None, "")
         self.assertTrue(plugin._result()["cpuProfile"]["disabled"])
-        self.assertEqual(self.cpu_policy["games"], {"744": True})
+        self.assertEqual(self.cpu_policy["games"], {})
+        self.assertIs(self.cpu_policy["global"], False)
         await plugin.set_cpu_boost_disabled(None, False)
         self.assertIsNone(self.cpu_policy["global"])
 
@@ -141,6 +200,8 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
 
         await plugin.set_module("cpu", True)
         self.assertIs(self.cpu_policy["global"], False)
+        self.assertEqual(self.cpu_policy["games"], {})
+        await plugin.set_active_game(744, "Game")
         self.assertEqual(self.cpu_policy["games"], {"744": True})
 
     async def test_cpu_module_can_install_ogui_without_the_controller_module(self):
@@ -170,6 +231,8 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("left enabled, right unavailable", report)
         self.assertIn("17ef/61eb present, 17ef/61ed absent", report)
         self.assertIn("plugin (1800 RPM target)", report)
+        self.assertIn("Session counters", report)
+        self.assertIn("signal.startup", report)
         self.assertNotIn("other-entry", report)
         self.assertNotIn(str(self.settings), report)
 
@@ -249,6 +312,40 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         await p.set_game_profile_enabled("123", True)
         await p.update_game_profile("123", "vibrationTouchpad", False)
         self.assertEqual(json.loads(p.pref.read_text())["vibration"], {"touchpad": True})
+
+    async def test_vibration_events_coalesce_and_use_profile_at_recovery_time(self):
+        from contextlib import nullcontext
+        p = self.plugin
+        p.global_vibration = {"intensity": "high"}
+        p.profiles["123"] = {"vibration": {"intensity": "low"}}
+        p.game_id = "123"
+        p.vibration.device = Mock(return_value=Path("device"))
+        p.vibration.apply_profile = Mock(return_value=True)
+        p.modules["controller"] = False
+        with patch.object(self.backend.vibration, "listen", return_value=nullcontext()):
+            task = asyncio.create_task(p._watch_vibration())
+            try:
+                await asyncio.sleep(0)
+                p.vibration.device.assert_not_called()
+                p._controller_event()
+                await asyncio.sleep(.05)
+                p.vibration_changed.set()
+                p.game_id = None
+                await asyncio.sleep(4.3)
+                p.vibration.apply_profile.assert_called_once_with({}, global_settings={"intensity": "high"})
+                p.vibration.device.assert_called_once()
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_supervisor_does_not_probe_vibration_hardware(self):
+        p = self.plugin
+        p.vibration.device = Mock()
+        p.reconnect.set()
+        p._refresh_gyro = AsyncMock(side_effect=asyncio.CancelledError)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.backend.Plugin._supervise(p)
+        p.vibration.device.assert_not_called()
 
     async def test_vibration_profile_is_reapplied_to_a_reconnected_device(self):
         p = self.plugin
@@ -374,6 +471,22 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         await p.set_module("gyro", True)
         self.assertEqual(p.mode, "right")
 
+    async def test_controller_switch_keeps_relay_only_for_unchanged_buttons(self):
+        p = self.plugin
+        await p.set_active_game("123", "Roboquest")
+        await p.set_game_profile_enabled("123", True)
+        p._stop = AsyncMock(side_effect=lambda: setattr(p, "proc", None))
+        p.proc = Mock()
+        await p.update_game_profile("123", "controller", "ds5-edge")
+        self.assertEqual(p.target, "ds5-edge")
+        await p.set_active_game(None, "")
+        self.assertEqual(p.target, "deck-uhid")
+        p._stop.assert_not_awaited()
+        p.profiles["123"]["buttons"]["page"] = "Insert"
+        await p.set_active_game("123", "Roboquest")
+        p._stop.assert_awaited_once()
+        self.assertEqual(p.buttons["page"], "Insert")
+
     async def test_disabling_controller_and_buttons_preserves_saved_profile(self):
         p = self.plugin
         await p.set_active_game("123", "Roboquest")
@@ -453,6 +566,149 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         status = await p.set_game_profile_enabled(123, True)
         self.assertEqual(status["target"], "deck-uhid")
         p._stop.assert_not_awaited()
+
+    async def test_resume_keeps_correct_device_and_repairs_only_drift(self):
+        p = self.plugin
+        for controller in ("ds5-edge", "xbox-elite", "deck-uhid"):
+            with self.subTest(controller=controller):
+                p.profiles["123"] = {"controller": controller, "mode": "right", "buttons": {}}
+                await p.set_active_game(123, "Game")
+                p._ogui_call.reset_mock()
+                with patch.object(asyncio, "sleep", AsyncMock()):
+                    p._controller_event()
+                    p._controller_event()
+                    await p.controller_recovery
+                    p._ogui_call.assert_awaited_once_with("status")
+                    self.controller = "ds5-edge" if controller == "deck-uhid" else "deck-uhid"
+                    await p._recover_controller()
+                self.assertEqual(p.target, controller)
+                self.assertEqual(p._ogui_call.await_args.args[0:2], ("temporary", controller))
+                self.assertEqual(p.mode, "right")
+                await p.set_active_game(None, "")
+                self.assertEqual(p.target, "deck-uhid")
+
+    async def test_restart_reclaims_temporary_scope_even_if_device_survived(self):
+        p = self.plugin
+        p.profiles["4000000001"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(4000000001, "Shortcut")
+        for current in ("ds5-edge", "deck-uhid"):
+            self.controller, self.temporary = current, ""
+            p._stop = AsyncMock()
+            with patch.object(asyncio, "sleep", AsyncMock()):
+                await p._recover_controller()
+            self.assertEqual((self.temporary, p.target), ("ds5-edge", "ds5-edge"))
+            self.assertEqual(p._ogui_call.await_args.args[-1], "deck-uhid")
+            p._stop.assert_not_awaited()
+
+    async def test_resume_honors_override_and_does_not_retry_it(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        self.controller, self.temporary, self.game_override = "deck-uhid", "", True
+        with patch.object(asyncio, "sleep", AsyncMock()):
+            await p._recover_controller()
+            self.assertEqual(p.profile_message, "controllerGameOverride")
+            p._ogui_call.reset_mock()
+            await p._recover_controller()
+            p._ogui_call.assert_not_awaited()
+
+    async def test_resume_limits_retries_and_reads_current_game_after_delay(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        self.extension_ready = False
+        with patch.object(asyncio, "sleep", AsyncMock()) as delay:
+            await p._recover_controller()
+            self.assertEqual(delay.await_count, 3)
+        self.extension_ready = True
+        async def close_game(seconds):
+            await p.set_active_game(None, "")
+        with patch.object(asyncio, "sleep", close_game):
+            await p._recover_controller()
+        self.assertEqual((p.target, self.temporary), ("deck-uhid", ""))
+
+    async def test_close_requires_actual_restored_target(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        p._refresh_target = AsyncMock(return_value=True)  # Still reports the old DS5.
+        with patch.object(asyncio, "sleep", AsyncMock()):
+            await p.set_active_game(None, "")
+        self.assertEqual(p._refresh_target.await_count, 8)
+        self.assertEqual(p.profile_message, "controllerSavedUnverified")
+
+        p._ogui_call.reset_mock()
+        p._start.reset_mock()
+        for target in ("xbox-elite", "deck-uhid"):
+            p.target = target
+            await p._sync_game_profile(sync_vibration=False)
+            self.assertEqual(p.profile_message, "" if target == "deck-uhid" else "controllerSavedUnverified")
+        p._ogui_call.assert_not_awaited()
+        p._start.assert_not_awaited()
+        self.assertEqual(p._refresh_target.await_count, 8)
+        events = p.trace.snapshot()["events"]
+        self.assertEqual([e["event"] for e in events if e["event"].startswith("target.")][-3:],
+                         ["target.expected", "target.unconfirmed", "target.confirmed_late"])
+        self.assertNotIn("Game", json.dumps(events))
+
+    async def test_failed_global_restore_retries_until_success(self):
+        p = self.plugin
+        p.global_vibration = {"intensity": "high"}
+        p.profiles["123"] = {"controller": "", "mode": "native", "buttons": {},
+                             "vibration": {"intensity": "low"}}
+        p.vibration.device = Mock(return_value=self.settings)
+        p.vibration.apply_profile = Mock(side_effect=[True, False, False, True])
+        await p.set_active_game(123, "Game")
+        with patch.object(asyncio, "sleep", AsyncMock()) as wait:
+            await p.set_active_game(None, "")
+            self.assertTrue(p.vibration_profile_failed)
+            await p.vibration_retry
+        self.assertEqual([call.args[0] for call in wait.await_args_list], [2, 5])
+        self.assertEqual([call.args[0] for call in p.vibration.apply_profile.call_args_list],
+                         [{"intensity": "low"}, {}, {}, {}])
+        p.vibration.apply_profile.assert_called_with({}, global_settings={"intensity": "high"})
+        self.assertFalse(p.vibration_profile_failed)
+        self.assertIsNone(p.vibration_retry)
+
+    async def test_global_vibration_retries_are_bounded(self):
+        p = self.plugin
+        p.vibration.apply_profile = Mock(return_value=False)
+        with patch.object(asyncio, "sleep", AsyncMock()) as wait:
+            await p._sync_vibration({}, force=True)
+            await p.vibration_retry
+        self.assertEqual(wait.await_count, 3)
+        self.assertEqual(p.vibration.apply_profile.call_count, 4)
+        self.assertIsNone(p.vibration_retry)
+
+    async def test_new_game_cancels_pending_global_vibration(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "", "mode": "native", "buttons": {},
+                             "vibration": {"intensity": "low"}}
+        p.vibration.apply_profile = Mock(side_effect=[False, True])
+        await p._sync_vibration({}, force=True)
+        task = p.vibration_retry
+        await asyncio.sleep(0)
+        await p.set_active_game(123, "Game")
+        await asyncio.gather(task, return_exceptions=True)
+        self.assertTrue(task.cancelled())
+        self.assertIsNone(p.vibration_retry)
+        self.assertEqual(p.applied_vibration, {"intensity": "low"})
+        self.assertEqual(p.vibration.apply_profile.call_count, 2)
+
+    async def test_close_after_restart_uses_effective_ogui_override(self):
+        p = self.plugin
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "right", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        self.temporary = ""
+        original = p._ogui_call.side_effect
+        async def override(action, *args):
+            if action == "temporary":
+                self.controller = "xbox-elite"
+                return {"result": "saved", "expected": self.controller}
+            return await original(action, *args)
+        p._ogui_call.side_effect = override
+        await p.set_active_game(456, "Other game")
+        self.assertEqual((p.target, p.profile_message), ("xbox-elite", ""))
 
     async def test_close_clears_profile_and_does_not_fight_external_target_changes(self):
         p = self.plugin
@@ -555,19 +811,180 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(status["gyroDsu"]["enabled"])
         self.assertFalse(p.profiles["123"]["dsu"])
 
+    async def test_input_retries_stop_until_the_next_change(self):
+        p = self.plugin
+        p._retry_after = Mock()
+        for _ in range(10):
+            p._retry_input()
+        self.assertEqual(p._retry_after.call_count, 4)
+        p._input_changed()
+        p._retry_input()
+        self.assertEqual(p._retry_after.call_count, 5)
+
+    async def test_decky_relay_discovers_sensors_without_plugin_on_sys_path(self):
+        with patch.dict(sys.modules, {"fcntl": SimpleNamespace(), "targets": None}):
+            relay = self.plugin._relay_api()
+            reply = json.dumps({"data": ['<node><node name="CompositeDevice0"/></node>']})
+            with patch.object(relay, "busctl", return_value=reply):
+                self.assertEqual(relay._composite_paths(), ["/org/shadowblip/InputPlumber/CompositeDevice0"])
+
+    async def test_target_query_failure_does_not_repeat_with_busctl(self):
+        p = self.plugin
+        p.relay_module = Mock()
+        with patch.object(self.backend.targets, "current", side_effect=OSError("missing")) as current:
+            with self.assertRaises(OSError):
+                p._read_target()
+        current.assert_called_once_with(p.relay_module.SD.return_value)
+        p.relay_module.SD.return_value.close.assert_called_once()
+        self.assertNotIn("target.busctl_fallback.OSError", p.trace.snapshot()["counts"])
+
+    async def test_target_fallback_counts_only_failed_bus_open(self):
+        p = self.plugin
+        p.relay_module = Mock()
+        p.relay_module.SD.side_effect = OSError("private details")
+        with patch.object(self.backend.targets, "current") as current:
+            p._read_target()
+        current.assert_called_once_with()
+        self.assertEqual(p.trace.snapshot()["counts"]["target.busctl_fallback.OSError"], 1)
+        self.assertNotIn("private details", json.dumps(p.trace.snapshot()))
+
+    async def test_supervisor_waits_for_an_event_without_a_periodic_timeout(self):
+        p = self.plugin
+        p.reconnect.clear()
+        p.reconnect.wait = AsyncMock(side_effect=asyncio.CancelledError)
+        with patch.object(self.backend.asyncio, "wait_for", side_effect=AssertionError("periodic wait")):
+            with self.assertRaises(asyncio.CancelledError):
+                await self.backend.Plugin._supervise(p)
+        p.reconnect.wait.assert_awaited_once()
+
+    async def test_resume_wakes_hardware_and_power_checks(self):
+        p = self.plugin
+        p.reconnect.clear()
+        p.modules["controller"] = False
+        p._resume()
+        for event in (p.reconnect, p.fan_changed, p.resumed, p.vibration_changed):
+            self.assertTrue(event.is_set())
+
+    async def test_fan_monitor_failure_closes_controller(self):
+        p = self.plugin
+        with patch.object(p.fan, "tick", side_effect=RuntimeError("test")), patch.object(
+            p.fan, "close"
+        ) as close, self.assertLogs(self.backend.decky.logger, level="ERROR"):
+            await self.backend.Plugin._watch_fan(p)
+        close.assert_called_once()
+
+    async def test_decky_eof_before_unload_stops_only_server_on_400(self):
+        class UnixSocket:
+            async def _read_single_line(self, reader):
+                try:
+                    return (await reader.readuntil()).decode()
+                except asyncio.IncompleteReadError as error:
+                    return error.partial.decode()
+
+            async def _listen_for_method_call(self, reader):
+                # Bound the loop so a regression fails without hanging asyncio.
+                for _ in range(3):
+                    messages.append(await self._read_single_line(reader))
+
+        messages = []
+        guard = self.backend.plugin_unload.guard_decky_eof
+        original = UnixSocket._read_single_line
+        with patch.dict(sys.modules, {"decky_loader.localplatform.localsocket":
+                                      SimpleNamespace(UnixSocket=UnixSocket)}):
+            with patch.dict("os.environ", DECKY_VERSION="v4.0.1"):
+                guard()
+                self.assertIs(UnixSocket._read_single_line, original)
+            with patch.dict("os.environ", DECKY_VERSION="v4.0.0"):
+                guard()
+                wrapped = UnixSocket._read_single_line
+                guard()
+                self.assertIs(UnixSocket._read_single_line, wrapped)
+            stream = asyncio.StreamReader()
+            stream.feed_data(b"first\nlast")
+            stream.feed_eof()
+            socket = UnixSocket()
+            task = asyncio.create_task(socket._listen_for_method_call(stream))
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertEqual(messages, ["first\n", "last"])
+            self.assertEqual(await socket._read_single_line(stream), "")
+
+    async def test_unload_stops_only_decky_socket_reader_before_eof(self):
+        class UnixSocket:
+            async def _listen_for_method_call(self, stream):
+                await stream.readuntil()
+
+        async def unrelated(stream):
+            await stream.readuntil()
+
+        stream = asyncio.StreamReader()
+        other = asyncio.StreamReader()
+        listener = asyncio.create_task(UnixSocket()._listen_for_method_call(stream))
+        peer = asyncio.create_task(unrelated(other))
+        await asyncio.sleep(0)
+        try:
+            with patch.dict(sys.modules, {"decky_loader.localplatform.localsocket":
+                                          SimpleNamespace(UnixSocket=UnixSocket)}):
+                readers = self.backend.plugin_unload._stop_decky_readers()
+                stream.feed_eof()
+                await asyncio.gather(listener, return_exceptions=True)
+            self.assertEqual(readers, [listener])
+            self.assertTrue(listener.cancelled())
+            self.assertFalse(peer.done())
+        finally:
+            peer.cancel()
+            await asyncio.gather(peer, return_exceptions=True)
+
+    async def test_shutdown_detection_requires_explicit_stopping(self):
+        events = self.backend.system_events
+        for state in (b"running", b"degraded", b"offline", b"stopping"):
+            with patch.object(events.subprocess, "run", return_value=SimpleNamespace(stdout=state+b"\n")):
+                self.assertEqual(events.system_stopping(), state == b"stopping")
+        for error in (OSError(), events.subprocess.TimeoutExpired("systemctl", .4)):
+            with patch.object(events.subprocess, "run", side_effect=error):
+                self.assertFalse(events.system_stopping())
+
+    async def test_system_shutdown_returns_hardware_without_transient_units(self):
+        p = self.plugin
+        p.rgb.steam_supported = True
+        p.vibration_in_flight = True
+        p._return_native = AsyncMock()
+        p.dsu = Mock(installed=True)
+        p.vibration = Mock(owner="test")
+        with patch.object(p._system_events, "system_stopping", return_value=True), \
+                patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
+                patch.object(self.backend.handle_gyro, "HandleGyro") as gyro, \
+                patch.object(self.backend.ogui_bridge, "schedule_removal") as removal, \
+                patch.object(self.backend.ogui_bridge, "schedule_steam_filter") as steam, \
+                patch.object(p.fan, "close") as fan:
+            await p._unload()
+        for action in (removal, steam, p.dsu.schedule_uninstall_cleanup, gyro.return_value.schedule_restore,
+                       p.vibration.schedule_restore, p._return_native):
+            action.assert_not_called()
+        gyro.return_value.apply.assert_called_once_with("native")
+        p.vibration.apply_profile.assert_called_once_with({}, expected_owner="test")
+        p.dsu.close.assert_called_once()
+        fan.assert_called_once()
+
     async def test_unload_schedules_restoration_before_waiting_for_hardware(self):
         p = self.plugin
+        import threading
+        released = threading.Event()
         order = []
         p._stop = AsyncMock()
-        with patch.object(self.backend.handle_gyro.HandleGyro, "schedule_restore",
+
+        def removal(*_):
+            order.append(("ogui", released.wait(2)))
+        with patch.object(p._system_events, "system_stopping", return_value=False), \
+                patch.object(self.backend.handle_gyro.HandleGyro, "schedule_restore",
                           side_effect=lambda: order.append("gyro")), \
                 patch.object(self.backend.ogui_bridge, "schedule_removal",
-                             side_effect=lambda *_: order.append("ogui")), \
+                             side_effect=removal), \
                 patch.object(self.backend.decky, "DECKY_USER_HOME", self.settings, create=True), \
-                patch.object(p.fan, "close", side_effect=lambda: order.append("fan")):
+                patch.object(p.fan, "close", side_effect=released.set):
             await p._unload()
-        self.assertCountEqual(order[:2], ["gyro", "ogui"])
-        self.assertEqual(order[2:], ["fan"])
+        self.assertCountEqual(order, ["gyro", ("ogui", True)])
+        p._stop.assert_awaited_once()
 
     async def test_waiting_restart_is_checked_at_deadline_then_message_expires(self):
         p = self.plugin

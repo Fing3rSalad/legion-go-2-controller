@@ -147,10 +147,12 @@ class FanControl:
 
     @property
     def handoff_pending(self):
-        return not self.module_enabled and (self.override or self.ownership.is_file())
+        return (self.closed or not self.module_enabled) and (self.override or self.ownership.is_file())
 
     def set_module_enabled(self, enabled):
         with self.lock:
+            if self.closed:
+                return
             self.module_enabled = enabled
             if self.available and (self.settings["enabled"] or self.override or self.ownership.is_file()):
                 self._apply()
@@ -414,8 +416,18 @@ class FanControl:
 
     def close(self):
         with self.lock:
+            if self.closed:
+                return
             self.closed = True
-            self._apply()
+            try:
+                self._apply()
+            finally:
+                # The independent guard waits on this lease. Even persistent
+                # EC errors must let it take over while Decky is still alive.
+                if self.lease is not None:
+                    armed = self.guard_armed
+                    self._unlock()
+                    self.logger.error("Fan handoff unconfirmed, lease released (guard armed=%s)", armed)
 
 
 if __name__ == "__main__":

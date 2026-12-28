@@ -1,5 +1,62 @@
 """Validation and storage format for Steam app-specific controller settings."""
 
+import asyncio
+import ctypes
+import os
+import stat
+
+
+async def wait_for_exit(path, game, uid):
+    """Observe only new Steam removals. UI notifications remain the fallback."""
+    signed = game if game < 2**31 else game - 2**32
+    markers = tuple(f"] Remove {n} from running list".encode() for n in (signed, game))
+    # Pin a regular session-owned log before opening it from the Decky process.
+    pin = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(pin)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != uid:
+            raise OSError("Unexpected Steam log")
+        source = f"/proc/self/fd/{pin}"
+        log = open(source, "rb", buffering=0)
+    finally:
+        os.close(pin)
+    with log:
+        log.seek(0, os.SEEK_END)
+        libc = ctypes.CDLL(None, use_errno=True)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if fd < 0:
+            raise OSError(ctypes.get_errno(), "inotify_init1")
+        loop = asyncio.get_running_loop()
+        changed = asyncio.Event()
+        try:
+            if libc.inotify_add_watch(fd, f"/proc/self/fd/{log.fileno()}".encode(), 0x2) < 0:
+                raise OSError(ctypes.get_errno(), "inotify_add_watch")
+            def receive():
+                try:
+                    os.read(fd, 65536)
+                except BlockingIOError:
+                    return
+                changed.set()
+
+            loop.add_reader(fd, receive)
+            tail = b""
+            while True:
+                # Read once after subscribing to cover the seek/watch race.
+                chunk = log.read(65536)
+                if chunk:
+                    lines = (tail + chunk).split(b"\n")
+                    tail = lines.pop()[-128:]
+                    if any(line.rstrip(b"\r").endswith(markers) for line in lines):
+                        return
+                    await asyncio.sleep(0)
+                    continue
+                await changed.wait()
+                changed.clear()
+        finally:
+            loop.remove_reader(fd)
+            os.close(fd)
+
+
 MODES = {"native", "left", "right"}
 CONTROLLERS = {"", "xbox-elite", "ds5-edge", "deck-uhid"}
 VIBRATION_FIELDS = {"vibrationIntensity": "intensity", "vibrationTouchpad": "touchpad"}

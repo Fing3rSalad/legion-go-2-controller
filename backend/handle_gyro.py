@@ -22,6 +22,10 @@ class HandlesUnavailable(RuntimeError):
     """The controllers have yet to expose a usable IMU state."""
 
 
+class HandlesInitializing(HandlesUnavailable):
+    """Motion reports can already flow while the driver's settings are unknown."""
+
+
 def handle_switches(driver):
     if not driver.is_dir():
         raise RuntimeError("The Lenovo HID driver is unavailable")
@@ -48,11 +52,13 @@ def read_switch(path):
         except OSError as error:
             if error.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
                 raise HandlesUnavailable(f"IMU disconnected: {path}") from error
-            if error.errno != errno.ETIMEDOUT or attempt == 2:
+            if error.errno != errno.ETIMEDOUT:
                 raise
+            if attempt == 2:
+                raise HandlesInitializing(f"IMU read timed out: {path}") from error
             time.sleep(.06)
     if value == "unknown":
-        raise HandlesUnavailable(f"IMU not ready: {path}")
+        raise HandlesInitializing(f"IMU not ready: {path}")
     if value not in ("true", "false"):
         raise RuntimeError(f"Unexpected IMU state in {path}: {value!r}")
     return value == "true"
@@ -93,13 +99,13 @@ class HandleGyro:
         else:
             yield
 
-    def apply(self, mode, *, cancel_deferred=True):
+    def apply(self, mode, *, cancel_deferred=True, verify_native=False):
         with self._exclusive():
             # A newly loaded plugin takes back ownership from deferred restoration.
             if cancel_deferred and not self.owns_settings:
                 self.pending.unlink(missing_ok=True)
                 self.owns_settings = True
-            self._apply(mode)
+            self._apply(mode, verify_native=verify_native)
 
     def schedule_restore(self):
         # Decky gives unload five seconds. Only the worker may wait for the HID lock.
@@ -124,6 +130,45 @@ class HandleGyro:
         finally:
             marker.unlink(missing_ok=True)
 
+    def _wait_for_handles(self, token):
+        # The detached worker must also wake when a new backend cancels it.
+        # Subscribe before rechecking both the device and the pending token.
+        import ctypes
+        import select
+        import socket
+
+        if not sys.platform.startswith("linux"):
+            return False
+        libc = ctypes.CDLL(None)
+        fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if fd < 0:
+            return False
+        try:
+            if libc.inotify_add_watch(fd, os.fsencode(self.pending), 0xC0A) < 0:
+                return False
+            with socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15) as events:
+                events.bind((0, 1))
+                if self.pending.read_text(encoding="ascii") != token:
+                    return True
+                try:
+                    handle_switches(self.driver)
+                except HandlesUnavailable:
+                    pass
+                else:
+                    # Present but not yet readable (e.g. "unknown" on wake).
+                    return False
+                while True:
+                    ready = select.select([fd, events], [], [])[0]
+                    if fd in ready:
+                        return True
+                    data, sender = events.recvfrom(8192)
+                    if sender[0] == 0 and b"SUBSYSTEM=hid" in data.split(b"\0") and b"17EF:" in data.upper():
+                        return True
+        except (OSError, RuntimeError, AttributeError):
+            return False
+        finally:
+            os.close(fd)
+
     def restore_when_ready(self, token):
         while True:
             with self._exclusive():
@@ -134,14 +179,17 @@ class HandleGyro:
                     return
                 try:
                     self._apply("native")
+                except HandlesUnavailable:
+                    missing = True
                 except (OSError, RuntimeError):
-                    pass
+                    missing = False
                 else:
                     self.pending.unlink(missing_ok=True)
                     return
-            time.sleep(5)
+            if not missing or not self._wait_for_handles(token):
+                time.sleep(5)
 
-    def _apply(self, mode):
+    def _apply(self, mode, *, verify_native=False):
         baseline = None
         if self.recovery.is_file():
             baseline = json.loads(self.recovery.read_text(encoding="utf-8"))
@@ -149,7 +197,7 @@ class HandleGyro:
             baseline = json.loads(self.journal.read_text(encoding="utf-8"))
             if self.recovery != self.journal and mode != "native":
                 self.atomic_json(self.recovery, baseline)
-        elif mode == "native":
+        elif mode == "native" and not verify_native:
             self.confirmed = None
             return
 
@@ -165,10 +213,15 @@ class HandleGyro:
         offset = self.suspend_offset()
         resumed = (offset is not None and self.confirmed_offset is not None
                    and offset - self.confirmed_offset >= self.suspend_threshold)
-        if self.confirmed == (mode, device) and not resumed:
+        if self.confirmed == (mode, device) and not resumed and not (mode == "native" and baseline is not None):
             return
         self.confirmed = None
         current = {side: read_switch(path) for side, path in switches.items()}
+        if mode == "native" and baseline is None:
+            # Native belongs to the firmware. Observe both switches without forcing either on.
+            self.confirmed = (mode, device)
+            self.confirmed_offset = offset
+            return
         desired = baseline if mode == "native" else {
             side: mode in (side, "both") for side in SIDES
         }

@@ -3,11 +3,13 @@
 """Read and adjust the Lenovo driver's vibration and FPS mouse controls."""
 
 from contextlib import contextmanager
+import asyncio
 import errno
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import struct
 import subprocess
 import sys
@@ -30,12 +32,63 @@ EVIOCRMFF = 0x40044581
 ATTRIBUTES = {"intensity": INTENSITY, "touchpad": TOUCHPAD}
 
 
+def supports_events():
+    return sys.platform == "linux" and hasattr(socket, "AF_NETLINK")
+
+
+def event_socket():
+    # NETLINK_KOBJECT_UEVENT, kernel multicast group 1.
+    sock = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15)
+    try:
+        sock.bind((0, 1))
+        return sock
+    except OSError:
+        sock.close()
+        raise
+
+
+def controller_event(sock):
+    message, sender = sock.recvfrom(8192)
+    if sender[0] != 0:
+        return False
+    header, *fields = message.split(b"\0")
+    action, _, path = header.partition(b"@")
+    return (action in (b"bind", b"unbind") and b"SUBSYSTEM=hid" in fields
+            and PRODUCT.fullmatch(os.fsdecode(path.rsplit(b"/", 1)[-1])) is not None)
+
+
+@contextmanager
+def listen(notify):
+    loop = asyncio.get_running_loop()
+    with event_socket() as sock:
+        sock.setblocking(False)
+
+        def receive():
+            try:
+                if controller_event(sock):
+                    notify()
+            except BlockingIOError:
+                pass
+            except OSError as error:
+                if error.errno != errno.ENOBUFS:
+                    raise
+                notify()  # A burst overflowed the queue. Reconcile once.
+
+        loop.add_reader(sock, receive)
+        try:
+            yield
+        finally:
+            loop.remove_reader(sock)
+
+
 def read_setting(path):
     for attempt in range(3):
         try:
             return path.read_text(encoding="ascii").strip()
         except OSError as error:
             if error.errno != errno.ETIMEDOUT or attempt == 2:
+                error.filename = str(path)
+                error.strerror = f"read: {error.strerror}"
                 raise
             time.sleep(.06)
 
@@ -49,11 +102,16 @@ def find_device(driver, attribute):
 def write_setting(path, desired):
     if read_setting(path) == desired:
         return
-    path.write_text(desired + "\n", encoding="ascii")
+    try:
+        path.write_text(desired + "\n", encoding="ascii")
+    except OSError as error:
+        error.filename = str(path)
+        error.strerror = f"write: {error.strerror}"
+        raise
     if read_setting(path) != desired:
         time.sleep(.06)
         if read_setting(path) != desired:
-            raise RuntimeError("The Lenovo driver did not confirm the value")
+            raise RuntimeError(f"{path}: the Lenovo driver did not confirm the value")
 
 
 class FpsDpi:
@@ -194,54 +252,69 @@ class Vibration:
         scratch.replace(self.journal)
 
     def apply_profile(self, desired, expected_owner=None, *, global_settings=None):
+        # Retry the whole transaction so a replaced device is resolved again.
+        delays = (0, .2, .5, 1)
+        for attempt, delay in enumerate(delays, 1):
+            if delay:
+                time.sleep(delay)
+            try:
+                return self._apply_profile(desired, expected_owner, global_settings)
+            except (OSError, RuntimeError, ValueError, KeyError) as error:
+                if expected_owner is not None and not self.journal.is_file():
+                    return True
+                if isinstance(error, OSError) and error.errno in (
+                        errno.EIO, errno.ENODEV, errno.ETIMEDOUT, errno.EBUSY, errno.EAGAIN) and attempt < len(delays):
+                    self.logger.debug("Legion vibration retry: %s", error)
+                    continue
+                self.logger.warning("Legion vibration profile: %s", error)
+                return False
+
+    def _apply_profile(self, desired, expected_owner, global_settings):
         global_settings = {setting: str(value).lower() for setting, value in (global_settings or {}).items()}
         if expected_owner is None and not desired and not global_settings and not self.journal.is_file():
             return True
-        try:
-            with self._profile_lock():
-                if self.retiring and expected_owner is None:
-                    return False
-                try:
-                    saved = json.loads(self.journal.read_text(encoding="ascii"))
-                except FileNotFoundError:
-                    saved = {"owner": None, "global": {}}
-                if expected_owner is not None and saved["owner"] != expected_owner:
-                    return True
-                baseline = saved["global"]
-                if not desired and not baseline and not global_settings:
-                    return True
-                device = self.device()
-                if device is None:
-                    return False
-                owner = self.owner if desired else saved["owner"]
-                if baseline and saved["owner"] != owner:
-                    self._record_global(baseline, owner)
-                for setting, attribute in ATTRIBUTES.items():
-                    path = device / attribute
-                    if setting in desired:
-                        if setting not in baseline:
-                            original = global_settings[setting] if setting in global_settings else read_setting(path)
-                            allowed = LEVELS if setting == "intensity" else ("false", "true")
-                            if original not in allowed:
-                                return False
-                            baseline[setting] = original
-                            self._record_global(baseline, owner)
-                        write_setting(path, str(desired[setting]).lower())
-                    elif setting in global_settings or setting in baseline:
-                        write_setting(path, global_settings[setting] if setting in global_settings else baseline[setting])
-                        if setting in baseline:
-                            del baseline[setting]
-                            self._record_global(baseline, owner)
+        with self._profile_lock():
+            if self.retiring and expected_owner is None:
+                return False
+            try:
+                saved = json.loads(self.journal.read_text(encoding="ascii"))
+            except FileNotFoundError:
+                saved = {"owner": None, "global": {}}
+            if expected_owner is not None and saved["owner"] != expected_owner:
                 return True
-        except (OSError, RuntimeError, ValueError, KeyError) as error:
-            if expected_owner is not None and not self.journal.is_file():
+            baseline = saved["global"]
+            if not desired and not baseline and not global_settings:
                 return True
-            self.logger.warning("Legion vibration profile: %s", error)
-            return False
+            device = self.device()
+            if device is None:
+                return False
+            owner = self.owner if desired else saved["owner"]
+            if baseline and saved["owner"] != owner:
+                self._record_global(baseline, owner)
+            for setting, attribute in ATTRIBUTES.items():
+                path = device / attribute
+                if setting in desired:
+                    if setting not in baseline:
+                        original = global_settings[setting] if setting in global_settings else read_setting(path)
+                        allowed = LEVELS if setting == "intensity" else ("false", "true")
+                        if original not in allowed:
+                            return False
+                        baseline[setting] = original
+                        self._record_global(baseline, owner)
+                    write_setting(path, str(desired[setting]).lower())
+                elif setting in global_settings or setting in baseline:
+                    write_setting(path, global_settings[setting] if setting in global_settings else baseline[setting])
+                    if setting in baseline:
+                        del baseline[setting]
+                        self._record_global(baseline, owner)
+            return True
 
     def restore_when_available(self, owner):
-        while not self.apply_profile({}, expected_owner=owner):
-            time.sleep(10)
+        # Subscribe before the first attempt so a reconnect cannot be missed.
+        with event_socket() as sock:
+            while not self.apply_profile({}, expected_owner=owner):
+                while not controller_event(sock):
+                    pass
 
     def schedule_restore(self):
         source = Path(__file__).read_text(encoding="utf-8")

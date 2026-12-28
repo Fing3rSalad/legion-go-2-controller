@@ -2,11 +2,11 @@
 import asyncio
 from contextlib import closing
 from datetime import datetime
-from functools import partial
 import json
 import os
 import platform
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -23,6 +23,9 @@ def _load_sibling(name):
     return module
 
 
+plugin_unload = _load_sibling("plugin_unload")
+event_supervisor = _load_sibling("event_supervisor")
+system_events = _load_sibling("system_events")
 targets = _load_sibling("targets")
 button_keys = _load_sibling("button_keys")
 ogui_bridge = _load_sibling("ogui_bridge")
@@ -45,8 +48,18 @@ _BATTERY_PRODUCT_VERSION = Path("/sys/class/dmi/id/product_version")
 MODES = game_profiles.MODES
 MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles", "cpu")
 
-class Plugin:
+
+class Plugin(event_supervisor.EventSupervisor):
+    # Reuse the same module instances for callbacks and Decky methods.
+    _system_events = system_events
+    _power_button = power_button
+    _ogui_bridge = ogui_bridge
+    _joystick_rgb = joystick_rgb
+    _vibration = vibration
+    _handle_gyro = handle_gyro
+
     async def _main(self):
+        plugin_unload.guard_decky_eof()
         self.dir = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.pref = self.dir / "gyro-selector.json"
@@ -54,11 +67,13 @@ class Plugin:
         if hasattr(self, "diagnostic_messages"):
             self.diagnostic_logger.removeHandler(self.diagnostic_messages)
         self.diagnostic_messages = diagnostics.RecentMessages()
+        self.trace = diagnostics.SessionTrace()
         self.diagnostic_logger.addHandler(self.diagnostic_messages)
         self.relay_module = None
         self.gyro_reader = None
         self.gyro_test_lock = asyncio.Lock()
         self.gyro_filter = None
+        self.gyro_retry = None
         self.gyro_filter_lock = threading.Lock()
         self.relay = Path(__file__).with_name("relay.py")
         self.mode = "native"
@@ -71,7 +86,8 @@ class Plugin:
         self.cpu_retry_after = 0
         self.global_boost_disabled = False
         self.modules = dict.fromkeys(MODULES, True)
-        self.rgb = joystick_rgb.JoystickRgb(logger=decky.logger)
+        self.rgb = await asyncio.to_thread(joystick_rgb.JoystickRgb, logger=decky.logger,
+                                           cache_path=self.dir / "rgb-brightness.json")
         self.dsu = gyro_dsu.GyroDsu(self.dir / "gyro-dsu-installed", decky.logger)
         self.dsu_supported = self.rgb.steam_supported or targets.composite_name() == "Lenovo Legion Go"
         self.global_dsu = False
@@ -81,7 +97,9 @@ class Plugin:
         self.applied_vibration = None
         self.vibration_device = None
         self.vibration_revision = 0
-        self.vibration_suspend_offset = joystick_rgb.suspend_offset()
+        self.vibration_events = None
+        self.vibration_retry = None
+        self.vibration_changed = asyncio.Event()
         self.vibration_in_flight = False
         self.vibration_profile_failed = False
         self.global_vibration = {}
@@ -126,6 +144,10 @@ class Plugin:
         self.profile_active = False
         self.profile_message = ""
         self.scoped_controller = ""
+        self.controller_fallback = ""
+        self.pending_restore_target = ""
+        self.controller_events = None
+        self.controller_recovery = None
         self.controller_blocked = None
         self.controller_retry_at = 0
         self.ogui_lock = asyncio.Lock()
@@ -135,9 +157,18 @@ class Plugin:
         self.ogui_suspend_offset = joystick_rgb.suspend_offset()
         self.ogui_message = ""
         self.reconnect = asyncio.Event()
+        self.resumed = asyncio.Event()
+        self.bus_watch = None
+        self.dsu_reader = None
+        self.recovery_timer = None
+        self.input_retries = 0
+        self.panel_dirty = False
+        self.panel_notification = None
+        self.fan_notification = None
         self.status = "native" if self.mode == "native" else "waiting"
         self.message = "nativeActive" if self.mode == "native" else "inputConnecting"
         self.closing = False
+        self.system_stopping = False
         self.target = ""
         self.target_name = ""
         self.has_root = os.geteuid() == 0
@@ -159,27 +190,11 @@ class Plugin:
                 decky.logger.warning("Nettoyage du précédent routage gyro : %s", error)
         await self._refresh_gyro()
         await self._sync_dsu()
+        if self.has_root and vibration.supports_events():
+            self.vibration_events = asyncio.create_task(self._watch_vibration())
         await self._sync_vibration({})
         await self._sync_cpu()
-        self.watch = asyncio.create_task(self._supervise())
-        self.rgb_watch = asyncio.create_task(self.rgb.watch()) if self.modules["rgb"] else None
-        self.fan_watch = asyncio.create_task(self._watch_fan())
-        self.power_button_watch = None
-        session_home = getattr(decky, "DECKY_USER_HOME", "")
-        if session_home and hasattr(time, "CLOCK_BOOTTIME"):
-            self.power_button_watch = asyncio.create_task(power_button.watch(
-                ogui_bridge.run_in_session, getattr(decky, "DECKY_USER", ""), session_home,
-                joystick_rgb.suspend_offset, joystick_rgb.SUSPEND_THRESHOLD_SECONDS, decky.logger,
-            ))
-
-    async def _watch_fan(self):
-        while not self.closing:
-            self.fan_changed.clear()
-            interval = await asyncio.to_thread(self.fan.tick)
-            try:
-                await asyncio.wait_for(self.fan_changed.wait(), interval)
-            except asyncio.TimeoutError:
-                pass
+        self._start_event_watchers()
 
     async def get_vibration_status(self):
         status = await asyncio.to_thread(self.vibration.status)
@@ -350,8 +365,8 @@ class Plugin:
                 self.fan_changed.set()
             elif name == "rgb":
                 if enabled:
-                    self.rgb.reset_tracking()
-                    self.rgb_watch = asyncio.create_task(self.rgb.watch())
+                    await self.rgb.restart_tracking()
+                    self.rgb_watch = asyncio.create_task(self.rgb.watch(self._emit_rgb))
                 elif self.rgb_watch:
                     self.rgb_watch.cancel()
                     await asyncio.gather(self.rgb_watch, return_exceptions=True)
@@ -367,6 +382,7 @@ class Plugin:
                 await self._sync_cpu()
             else:
                 if name == "profiles" and not enabled:
+                    self._cancel_game_exit()
                     self.game_id, self.game_name, self.game_ambiguous = None, "", False
                 if name == "controller" and enabled:
                     async with self.ogui_lock:
@@ -377,7 +393,7 @@ class Plugin:
                 await self._sync_game_profile(force=True)
                 if name == "profiles":
                     await self._sync_cpu()
-                self.reconnect.set()
+                self._input_changed()
         return self._result()
 
     def _active_profile(self):
@@ -395,7 +411,26 @@ class Plugin:
         was_enabled = self.dsu_enabled
         self.dsu_enabled = self.modules["dsu"] and desired and self.dsu.installed and not self._dsu_blocked()
         if self.dsu_enabled or was_enabled or force or self.dsu.process is not None or self.dsu.error is not None:
+            self._detach_dsu()
             await asyncio.to_thread(self.dsu.sync, self.dsu_enabled, force=force)
+            if not self.closing and self.dsu.status_fd is not None:
+                self.dsu_reader = self.dsu.status_fd
+                asyncio.get_running_loop().add_reader(self.dsu_reader, self._dsu_changed)
+            if self.dsu_enabled and not self.dsu.running:
+                self._retry_after(5)
+
+    def _detach_dsu(self):
+        if self.dsu_reader is not None:
+            asyncio.get_running_loop().remove_reader(self.dsu_reader)
+            self.dsu_reader = None
+
+    def _dsu_changed(self):
+        if self.dsu_reader is None:
+            return
+        if not self.dsu.read_event():
+            self._detach_dsu()
+            self._retry_after(.25)
+        self._notify_panel()
 
     async def set_gyro_dsu(self, scope, enabled, install=False):
         async with self.lock:
@@ -423,7 +458,24 @@ class Plugin:
             await self._sync_dsu(force=True)
         return self._result()
 
-    async def set_active_game(self, app_id, name, ambiguous=False):
+    def _cancel_game_exit(self):
+        if getattr(self, "game_exit", None):
+            self.game_exit.cancel()
+            self.game_exit = None
+
+    async def _watch_game_exit(self, game, token):
+        try:
+            home = Path(decky.DECKY_USER_HOME)
+            await game_profiles.wait_for_exit(home / ".local/share/Steam/logs/gameprocess_log.txt",
+                                              int(game), home.stat().st_uid)
+            if not self.closing and self.game_id == game:
+                decky.logger.info("Steam removed %s", game)
+                await decky.emit("game_removed", int(game), token)
+        except Exception as error:
+            decky.logger.debug("Steam exit watch unavailable: %s", error)
+
+    async def set_active_game(self, app_id, name, ambiguous=False, token=None, reason="legacy"):
+        received = time.monotonic()
         game = game_profiles.app_id(app_id)
         if app_id is not None and game is None:
             return self._result()
@@ -436,10 +488,20 @@ class Plugin:
             changed = game != self.game_id
             self.game_id = game
             self.game_name = name[:160] if game and isinstance(name, str) else ""
+            self._cancel_game_exit()
+            if game and type(token) is int and hasattr(decky, "emit"):
+                self.game_exit = asyncio.create_task(self._watch_game_exit(game, token))
             if changed:
+                source = reason if reason in ("lifetime", "store", "removed") else "legacy"
+                self.trace.record("steam", source=source, game=game, ambiguous=self.game_ambiguous)
+                decky.logger.info("Game %s via %s | lock %.0f ms", game, source,
+                                  (time.monotonic() - received) * 1000)
                 await self._sync_game_profile(force=True)
+                decky.logger.info("Game %s | target %s | inputs %.0f ms", game, self.target,
+                                  (time.monotonic() - received) * 1000)
             await self._sync_cpu()
-            self.reconnect.set()
+            self._input_changed("steam")
+            self._notify_panel()
         return self._result()
 
     async def update_game_profile(self, app_id, field, value):
@@ -479,6 +541,8 @@ class Plugin:
                 if updated != settings:
                     self._store_game_profile(game, updated)
                     await self._sync_game_profile(force=field == "controller")
+                    if field in ("controller", "mode"):
+                        self._input_changed()
                 elif field == "mode":
                     await self._refresh_gyro()
         return self._result()
@@ -533,9 +597,11 @@ class Plugin:
         if self.closing or not self.has_root:
             return
         games = {}
-        if self.modules["cpu"] and self.modules["profiles"] and not self.game_ambiguous:
-            games = {app: profile["cpu"]["boost"] for app, profile in self.profiles.items()
-                     if profile.get("enabled", True) and "cpu" in profile}
+        # OGUI can still report the previous game for several seconds after
+        # Steam removes it. Only authorize the override while both agree.
+        profile = self._active_profile()
+        if self.modules["cpu"] and not self.game_ambiguous and profile and "cpu" in profile:
+            games[self.game_id] = profile["cpu"]["boost"]
         global_override = self.modules["cpu"] and self.global_boost_disabled
         policy = {"owner": os.getpid(), "owner_start": self.cpu_owner_start, "instance": self.cpu_owner,
                   "global": False if global_override else None, "games": games}
@@ -553,6 +619,7 @@ class Plugin:
         except Exception as error:
             self.cpu_publish_failed = True
             self.cpu_retry_after = time.monotonic() + 15
+            self._retry_after(15)
             decky.logger.warning("Transmission du réglage Boost à OGUI : %s", error)
 
     async def set_game_profile_enabled(self, app_id, enabled):
@@ -577,20 +644,30 @@ class Plugin:
             self._store_game_profile(game, settings)
             await self._sync_cpu()
             await self._sync_game_profile(force=True)
+            self._input_changed()
         return self._result()
 
-    async def _sync_game_profile(self, force=False):
+    async def _sync_game_profile(self, force=False, recover=False, *, sync_vibration=True):
         """Switch effective inputs without writing the global settings."""
         selected = self._active_profile()
         active = selected is not None
-        await self._sync_vibration(selected.get("vibration", {}) if active else {})
+        if sync_vibration:
+            await self._sync_vibration(selected.get("vibration", {}) if active else {})
         mode = (selected["mode"] if active else self.global_mode) if self.modules["gyro"] else "native"
         buttons = (selected["buttons"] if active else self.global_buttons) if self.modules["buttons"] else {}
         controller = selected["controller"] if active and self.modules["controller"] else ""
         if force:
             self.controller_blocked = None
+            self.pending_restore_target = ""
             self.profile_message = ""
             self.controller_retry_at = 0
+        # Reuse the target already read by the supervisor. Never reissue a
+        # controller request just because InputPlumber confirmed it late.
+        if (not controller and self.pending_restore_target and self.target == self.pending_restore_target
+                and self.profile_message == "controllerSavedUnverified"):
+            self.trace.record("target.confirmed_late")
+            self.profile_message = ""
+            self.pending_restore_target = ""
         scope_changed = active != self.profile_active
         inputs_changed = scope_changed or mode != self.mode or buttons != self.buttons
         controller_needed = ((controller and controller != self.scoped_controller)
@@ -601,38 +678,53 @@ class Plugin:
             elif self.target and self.target != controller and time.monotonic() >= self.controller_retry_at:
                 # OGUI owns reloads for this scope. Don't bounce the virtual device if another setting wins.
                 self.profile_message = "controllerSavedUnverified"
-        switch_controller = (controller_needed and controller != self.controller_blocked
-                             and time.monotonic() >= self.controller_retry_at)
+        switch_controller = (controller != self.controller_blocked and
+                             (recover or (controller_needed and time.monotonic() >= self.controller_retry_at)))
         if not inputs_changed and not switch_controller:
             await self._sync_dsu()
             return
+        self.trace.record("profile", scope="game" if active else "global",
+                          gyro=mode, buttons=len(buttons), controller=controller or "global")
         try:
             if switch_controller:
                 self.controller_retry_at = time.monotonic() + 8
                 async with self.ogui_lock:
-                    await self._refresh_ogui()
+                    if not recover:
+                        await self._refresh_ogui()
                     if self.ogui["state"] != "ready":
                         self.profile_message = "profileControllerUnavailable"
                         switch_controller = False
-                    elif not controller and not self.ogui.get("temporary"):
-                        self.scoped_controller = self.profile_message = ""
-                        switch_controller = False
                     else:
-                        target = controller or self.ogui.get("preferred")
-                        if self.proc is not None and target != self.target:
+                        target = controller or self.ogui.get("preferred") or self.controller_fallback
+                        # The button relay follows the composite, not its virtual
+                        # gamepad. Keep listening while OGUI replaces the overlay.
+                        if self.proc is not None and target != self.target and buttons != self.buttons:
                             await self._stop()
                         try:
-                            reply = await self._ogui_call("temporary", controller, str(os.getpid()), self.target)
+                            fallback = self.controller_fallback or self.target
+                            reply = await self._ogui_call("temporary", controller, str(os.getpid()), fallback)
+                            result = reply["result"]
+                            self.trace.record("ogui.temporary", result=result if result in
+                                              ("saved", "game_override") else "failed")
                             if reply["result"] == "saved":
+                                self.controller_fallback = fallback if controller else ""
                                 self.scoped_controller = controller
                                 self.ogui = {**self.ogui, "temporary": controller}
                                 self.profile_message = ""
+                                self.pending_restore_target = ""
+                                expected = controller or reply.get("expected") or target
+                                self.trace.record("target.expected",
+                                                  target=expected if expected in targets.TARGET_NAMES else "other")
                                 for _ in range(8):
-                                    if await self._refresh_target() and (not controller or self.target == controller):
+                                    if await self._refresh_target() and self.target == expected:
+                                        self.trace.record("target.confirmed")
                                         break
                                     await asyncio.sleep(.35)
                                 else:
+                                    self.trace.record("target.unconfirmed")
                                     self.profile_message = "controllerSavedUnverified"
+                                    if not controller:
+                                        self.pending_restore_target = expected
                             elif reply["result"] == "game_override":
                                 self.controller_blocked = controller
                                 self.profile_message = "controllerGameOverride"
@@ -654,7 +746,26 @@ class Plugin:
         finally:
             await self._sync_dsu()
 
-    async def _sync_vibration(self, desired=None, *, force=False):
+    async def _retry_global_vibration(self):
+        # One bounded sequence per failed restore. Never replay a previous game's settings.
+        try:
+            for delay in (2, 5, 10):
+                await asyncio.sleep(delay)
+                async with self.lock:
+                    if (self.closing or not self.modules["vibration"]
+                            or (self._active_profile() or {}).get("vibration")):
+                        return
+                    await self._sync_vibration({}, force=True, retry=True)
+                    if self.applied_vibration == {}:
+                        return
+        finally:
+            if self.vibration_retry is asyncio.current_task():
+                self.vibration_retry = None
+
+    async def _sync_vibration(self, desired=None, *, force=False, retry=False):
+        if not retry and self.vibration_retry is not None:
+            self.vibration_retry.cancel()
+            self.vibration_retry = None
         if self.closing or not self.has_root:
             return
         if not self.modules["vibration"]:
@@ -663,19 +774,14 @@ class Plugin:
                 await asyncio.to_thread(self.vibration.apply_profile, {})
             return
         if desired is None:
-            profile = self.profiles.get(self.game_id, {})
-            desired = profile.get("vibration", {}) if profile.get("enabled", True) else {}
+            profile = self._active_profile() or {}
+            desired = profile.get("vibration", {})
         device = self.vibration.device()
         replaced = device != self.vibration_device
         self.vibration_device = device
-        offset = joystick_rgb.suspend_offset()
-        resumed = (offset is not None and self.vibration_suspend_offset is not None
-                   and offset - self.vibration_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
-        if offset is not None:
-            self.vibration_suspend_offset = offset
-        if not force and not replaced and not resumed and self.applied_vibration == desired:
+        if not force and not replaced and self.applied_vibration == desired:
             return
-        if replaced or resumed:
+        if replaced or force:
             self.vibration_revision += 1
         failed = self.vibration_profile_failed
         self.vibration_in_flight = bool(desired)
@@ -683,11 +789,23 @@ class Plugin:
             confirmed = await asyncio.to_thread(self.vibration.apply_profile, desired,
                                                 global_settings=self.global_vibration)
             self.applied_vibration = desired.copy() if confirmed else None
+            if not confirmed and not desired and not retry and not self.closing:
+                self.vibration_retry = asyncio.create_task(self._retry_global_vibration())
             self.vibration_profile_failed = not confirmed and device is not None
             if failed != self.vibration_profile_failed:
                 self.vibration_revision += 1
         finally:
             self.vibration_in_flight = False
+
+    async def plugin_release(self, confirmed=""):
+        # Keep network and Downloads access under the session account.
+        session = ogui_bridge._session_user(getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME)
+        script = Path(__file__).with_name("plugin_update.py").read_text(encoding="utf-8")
+        output = await asyncio.to_thread(
+            subprocess.check_output,
+            ["/usr/bin/python3", "-I", "-c", script, decky.DECKY_PLUGIN_VERSION, confirmed],
+            timeout=145, **session)
+        return json.loads(output)
 
     async def get_panel_status(self):
         async with self.lock:
@@ -706,7 +824,10 @@ class Plugin:
             async with self.ogui_lock:
                 if time.monotonic() >= self.ogui_check_after:
                     await self._refresh_ogui()
-        return self._result()
+        result = self._result()
+        if needs_ogui and self.ogui_check_after != float("inf"):
+            result["retryOguiMs"] = max(100, round((self.ogui_check_after - time.monotonic()) * 1000))
+        return result
 
     def _collect_diagnostic(self):
         manifest = Path(__file__).with_name("package.json")
@@ -723,7 +844,8 @@ class Plugin:
             switches = handle_gyro.handle_switches(handle_gyro.DRIVER)
         except (OSError, RuntimeError):
             switches = {}
-        sensors = {side: diagnostics.imu_state(handle_gyro.read_switch, switches[side])
+        sensors = {side: diagnostics.imu_state(handle_gyro.read_switch, switches[side],
+                                               handle_gyro.HandlesInitializing)
                    if side in switches else "unavailable" for side in handle_gyro.SIDES}
         dsu = self.dsu.status()
         profile = self._active_profile()
@@ -797,6 +919,9 @@ class Plugin:
             f"Steam filter (on disk): {filter_state}",
             f"Fan control: {self.fan.diagnostic_control()}",
             "",
+            "Session counters and recent transitions (monotonic ms since plugin startup)",
+            json.dumps(self.trace.snapshot(), ensure_ascii=False, indent=2),
+            "",
             "Detailed state",
             json.dumps(status, ensure_ascii=False, indent=2, sort_keys=True),
             "",
@@ -806,7 +931,7 @@ class Plugin:
         ))
 
     async def save_diagnostic(self):
-        report = await asyncio.to_thread(self._collect_diagnostic)
+        report = await self.rgb.run_io(self._collect_diagnostic)
         code, output, _ = await ogui_bridge.run_in_session(
             getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME,
             "/usr/bin/python3", "-I", str(Path(diagnostics.__file__)), input_data=report.encode("utf-8"),
@@ -831,18 +956,22 @@ class Plugin:
             return await asyncio.to_thread(self.gyro_reader.sample)
 
     async def get_rgb_status(self):
-        return self.rgb.status()
+        return await self.rgb.run_io(self.rgb.status)
 
     async def track_rgb_settings(self):
-        return self.rgb.track() if self.modules["rgb"] else None
+        return await self.rgb.run_io(self.rgb.track) if self.modules["rgb"] else None
 
-    async def track_steam_rgb_brightness(self, enabled, brightness):
+    async def rgb_resume(self):
+        if self.modules["rgb"] and not self.closing:
+            self.rgb.request_resume()
+
+    async def track_steam_rgb_brightness(self, enabled, brightness, explicit=False):
         if self.modules["rgb"] and not self.closing and type(enabled) is bool and type(brightness) is int and 0 <= brightness <= 100:
-            self.rgb.track_steam_brightness(enabled, brightness)
+            self.rgb.track_steam_brightness(enabled, brightness, explicit is True)
 
     async def set_rgb_settings(self, changes):
         if self.closing or not self.modules["rgb"] or not isinstance(changes, dict):
-            return self.rgb.status(failed=True)
+            return await self.rgb.run_io(self.rgb.status, failed=True)
         limits = {"hue": 300, "brightness": 100, "speed": 100}
         for key, value in changes.items():
             if key == "enabled" and type(value) is bool:
@@ -851,8 +980,8 @@ class Plugin:
                 continue
             if key in limits and type(value) is int and 0 <= value <= limits[key]:
                 continue
-            return self.rgb.status(failed=True)
-        return self.rgb.change(changes)
+            return await self.rgb.run_io(self.rgb.status, failed=True)
+        return await self.rgb.run_io(self.rgb.change, changes)
 
     async def _ogui_call(self, action, *args):
         return await ogui_bridge.call(getattr(decky, "DECKY_USER", ""),
@@ -928,9 +1057,13 @@ class Plugin:
             try:
                 if not isinstance(target, str) or target not in ogui_bridge.TARGETS:
                     return self._result()
+                self.trace.record("target.select", target=target)
                 reply = await self._ogui_call("select", target)
                 match reply["result"]:
                     case "saved":
+                        # Reconcile the gyro and DSU even if the driver emits no
+                        # change signal when reusing an existing target.
+                        self._input_changed()
                         for _ in range(8):
                             if await self._refresh_target() and self.target == target:
                                 break
@@ -946,6 +1079,7 @@ class Plugin:
             except Exception as error:
                 decky.logger.warning("Changement de manette OGUI : %s", error)
                 self.ogui_message = "controllerUnconfirmed"
+            self.trace.record("target.select.result", result=self.ogui_message or "confirmed")
             await self._refresh_ogui()
         return self._result()
 
@@ -956,16 +1090,25 @@ class Plugin:
 
     def _read_target(self):
         try:
-            with closing(self._relay_api().SD()) as bus:
-                return targets.current(bus)
-        except (ImportError, AttributeError, OSError, RuntimeError, ValueError):
+            connection = self._relay_api().SD()
+        except (ImportError, AttributeError, OSError) as error:
+            self.trace.count("target.busctl_fallback." + type(error).__name__)
             return targets.current()
+        # A missing or ambiguous target is not a reason to run busctl again.
+        with closing(connection) as bus:
+            return targets.current(bus)
 
     async def _refresh_target(self):
         try:
+            previous = self.target
             self.target, self.target_name = await asyncio.to_thread(self._read_target)
+            self.trace.record("inputplumber", changes_only=True,
+                              target=self.target if self.target in targets.TARGET_NAMES else "other")
+            if self.target != previous:
+                decky.logger.info("InputPlumber target changed: %s -> %s", previous, self.target)
             return True
-        except Exception:
+        except Exception as error:
+            self.trace.record("inputplumber", changes_only=True, error=type(error).__name__)
             self.target_name = ""
             return False
 
@@ -982,19 +1125,53 @@ class Plugin:
                 native_gyro.NativeGyro(self._relay_api()).restore()
             if self.gyro_filter is None:
                 recovery = self.dir / handle_gyro.RECOVERY_NAME
-                if mode == "native" and not (recovery.is_file() or handle_gyro.JOURNAL.is_file()):
+                if mode == "native" and not self.modules["gyro"] and not (recovery.is_file() or handle_gyro.JOURNAL.is_file()):
                     return
                 self.gyro_filter = handle_gyro.HandleGyro(
                     self._relay_api().atomic_json, suspend_offset=joystick_rgb.suspend_offset,
                     suspend_threshold=joystick_rgb.SUSPEND_THRESHOLD_SECONDS, recovery=recovery)
-            self.gyro_filter.apply(mode, cancel_deferred=not self.closing)
+            self.gyro_filter.apply(mode, cancel_deferred=not self.closing,
+                                   verify_native=self.modules["gyro"] and not self.closing)
+
+    async def _retry_gyro(self):
+        # hid-lenovo-go has no readiness notification after bind. Only retry
+        # these two switches, under the settings lock, using the current mode.
+        try:
+            for delay in (2.5, .5, .4, .3, .3, .5, 1, 2, 4, 8):
+                await asyncio.sleep(delay)
+                async with self.lock:
+                    if self.closing or self.message != "gyroInitializing":
+                        return
+                    self.trace.count("retry.gyroInitializing")
+                    await self._refresh_gyro()
+                    if self.message != "gyroInitializing":
+                        if self.message in ("filterFailed", "waitingForGyroControllers"):
+                            self._retry_input()
+                        self._notify_panel()
+                        return
+            self.trace.record("gyro.retry_exhausted")
+            decky.logger.warning("Gyro | HID settings still unknown, awaiting controller event")
+        finally:
+            self.gyro_retry = None
 
     async def _refresh_gyro(self):
         if not self.has_root:
             return
         applied = self.mode if self.modules["gyro"] and self.target != "xbox-elite" else "native"
+        await self._apply_gyro_status(applied)
+        self.trace.record("gyro", changes_only=True, requested=self.mode, effective=applied,
+                          result=self.message, enabled=self.modules["gyro"])
+
+    async def _apply_gyro_status(self, applied):
         try:
             await asyncio.to_thread(self._apply_gyro_filter, applied)
+        except handle_gyro.HandlesInitializing:
+            if self.message != "gyroInitializing":
+                decky.logger.info("Gyro | waiting for HID settings | %s", applied)
+            self.status, self.message = "waiting", "gyroInitializing"
+            if self.gyro_retry is None and not self.closing:
+                self.gyro_retry = asyncio.create_task(self._retry_gyro())
+            return
         except handle_gyro.HandlesUnavailable:
             self.status, self.message = "waiting", "waitingForGyroControllers"
             return
@@ -1003,6 +1180,8 @@ class Plugin:
                 decky.logger.warning("Sélection des capteurs Legion Go 2 : %s", error)
             self.status, self.message = "error", "filterFailed"
             return
+        if self.message == "gyroInitializing":
+            decky.logger.info("Gyro | HID settings confirmed | %s", applied)
         if applied == "native":
             self._idle_status()
         else:
@@ -1049,16 +1228,23 @@ class Plugin:
             if self.proc is not proc:
                 continue
             if msg == "BUTTONS ACTIVE":
+                self.trace.record("buttons.active")
                 self.buttons_active = True
                 self.button_message = ""
+                self._notify_panel()
             elif msg == "OPEN STEAM KEYBOARD" and not self.closing and self.stopping_proc is not proc:
                 if self.keyboard_request is None or self.keyboard_request.done():
                     self.keyboard_request = asyncio.create_task(self._open_steam_keyboard())
             elif msg.startswith(("Erreur", "ATTENTION")):
                 self.button_message = "restoreFailed" if msg.startswith("ATTENTION") else "buttonsFailed"
+                self._notify_panel()
         await proc.wait()
         if self.proc is proc:
             self.buttons_active = False
+            self.trace.record("buttons.exit", planned=self.stopping_proc is proc or self.closing)
+            if self.stopping_proc is not proc and not self.closing:
+                self._retry_after(2)
+                self._notify_panel()
 
     async def _return_native(self):
         if os.geteuid() != 0:
@@ -1067,9 +1253,12 @@ class Plugin:
             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
         try:
             out,_ = await asyncio.wait_for(proc.communicate(),timeout=15)
-        except asyncio.TimeoutError:
-            proc.kill()
+        except (asyncio.TimeoutError, asyncio.CancelledError) as error:
+            if proc.returncode is None:
+                proc.kill()
             await proc.wait()
+            if isinstance(error, asyncio.CancelledError):
+                raise
             raise RuntimeError("Délai de restauration dépassé.")
         if proc.returncode:
             raise RuntimeError(out.decode(errors="replace").strip() or "Restauration impossible")
@@ -1081,7 +1270,7 @@ class Plugin:
         self._terminate_relay()
         if proc is not None and proc.returncode is None:
             try:
-                await asyncio.wait_for(proc.wait(),timeout=12)
+                await asyncio.wait_for(proc.wait(),timeout=2 if self.closing else 12)
             except asyncio.TimeoutError:
                 proc.kill()
                 await proc.wait()
@@ -1096,7 +1285,13 @@ class Plugin:
         if self.keyboard_request is not None:
             await asyncio.gather(self.keyboard_request, return_exceptions=True)
             self.keyboard_request = None
-        await self._return_native()
+        # A normal relay exit already restores the profile. Avoid launching a
+        # second worker during unload unless there is still a recovery journal.
+        if self.closing and self.system_stopping:
+            return
+        if not self.closing or any((Path("/run") / name).is_file() for name in
+                                   ("legion-go-2-gyro-relay.json", "legion-go-2-gyro-profile.json")):
+            await self._return_native()
 
     def _terminate_relay(self):
         self.stopping_proc = self.proc
@@ -1124,6 +1319,8 @@ class Plugin:
                 decky.logger.warning("Changement de source gyro : %s", e)
                 self.status = "error"
                 self.message = "filterFailed"
+            if self.message in ("filterFailed", "waitingForGyroControllers"):
+                self._input_changed()
         return self._result()
 
     async def set_button(self, button, key):
@@ -1159,112 +1356,5 @@ class Plugin:
                 self.button_message = "buttonsFailed"
         return self._result()
 
-    async def _supervise(self):
-        while not self.closing:
-            try:
-                await asyncio.wait_for(self.reconnect.wait(), timeout=5)
-            except asyncio.TimeoutError:
-                pass
-            self.reconnect.clear()
-            async with self.lock:
-                if self.closing:
-                    continue
-                if self.cpu_publish_failed and time.monotonic() >= self.cpu_retry_after:
-                    await self._sync_cpu()
-                settling = (self.proc is not None or self.scoped_controller or self.ogui.get("temporary")
-                            or (self.dir / handle_gyro.RECOVERY_NAME).is_file()
-                            or handle_gyro.JOURNAL.is_file())
-                if not settling and not any(self.modules[name] for name in ("controller", "gyro", "dsu", "buttons", "profiles")):
-                    await self._sync_vibration()
-                    continue
-                if not await self._refresh_target():
-                    await self._sync_dsu()
-                    await self._sync_vibration()
-                    continue
-                await self._sync_game_profile()
-                await self._refresh_gyro()
-                running = self.proc is not None and self.proc.returncode is None
-                try:
-                    if not running and self.buttons:
-                        await self._start()
-                except Exception as e:
-                    decky.logger.warning("Affectation des boutons : %s", e)
-                    self.button_message = "buttonsFailed"
-
     async def _unload(self):
-        self.closing = True
-        if hasattr(self, "diagnostic_messages"):
-            self.diagnostic_logger.removeHandler(self.diagnostic_messages)
-        if hasattr(self, "dsu"):
-            self.dsu.retiring = True
-        if hasattr(self, "vibration"):
-            self.vibration.retiring = True
-        # Submit the handoffs before yielding. Decky can stall this event loop on socket EOF.
-        user = getattr(decky, "DECKY_USER", "")
-        home = decky.DECKY_USER_HOME
-        submit = asyncio.get_running_loop().run_in_executor
-        handoffs = {"Vérification de la désinstallation OGUI":
-                    submit(None, ogui_bridge.schedule_removal, user, home)}
-        cpu_handoff = (asyncio.create_task(self._ogui_call("clear_cpu_policy", str(os.getpid()), self.cpu_owner))
-                       if getattr(self, "cpu_policy", None) is not None else None)
-        if hasattr(self, "dsu"):
-            handoffs["Arrêt du serveur DSU"] = submit(None, self.dsu.close)
-            if self.dsu.installed:
-                handoffs["Nettoyage de l’installation DSU"] = submit(None, self.dsu.schedule_uninstall_cleanup)
-        if getattr(getattr(self, "rgb", None), "steam_supported", False):
-            handoffs["Retrait du filtre des manettes Steam"] = submit(
-                None, partial(ogui_bridge.schedule_steam_filter, user, home, remove=True))
-        if getattr(self, "has_root", False):
-            handoffs["Restauration différée des capteurs"] = submit(
-                None, handle_gyro.HandleGyro(None, recovery=self.dir / handle_gyro.RECOVERY_NAME).schedule_restore)
-            if self.vibration_in_flight or self.vibration.journal.is_file():
-                handoffs["Restauration des vibrations globales"] = submit(None, self.vibration.schedule_restore)
-        power_button_watch = getattr(self, "power_button_watch", None)
-        if power_button_watch is not None:
-            power_button_watch.cancel()
-        # Stop accepting presses from the old worker even if Decky stalls during unload.
-        self._terminate_relay()
-        results = await asyncio.gather(*handoffs.values(), return_exceptions=True)
-        for label, result in zip(handoffs, results):
-            if isinstance(result, Exception):
-                decky.logger.warning("%s : %s", label, result)
-        if cpu_handoff is not None:
-            result, = await asyncio.gather(cpu_handoff, return_exceptions=True)
-            if isinstance(result, Exception):
-                decky.logger.warning("Restitution du Boost CPU à OGUI : %s", result)
-        if power_button_watch is not None:
-            await asyncio.gather(power_button_watch, return_exceptions=True)
-        fan_watch = getattr(self, "fan_watch", None)
-        if fan_watch is not None:
-            fan_watch.cancel()
-        try:
-            if hasattr(self, "fan"):
-                await asyncio.to_thread(self.fan.close)
-            if fan_watch is not None:
-                await fan_watch
-        except asyncio.CancelledError:
-            pass
-        except Exception as error:
-            decky.logger.warning("Fan monitor stopped unexpectedly: %s", error)
-        rgb_watch = getattr(self, "rgb_watch", None)
-        if rgb_watch:
-            rgb_watch.cancel()
-            try:
-                await rgb_watch
-            except asyncio.CancelledError:
-                pass
-        try:
-            self.rgb.restore()
-        except OSError as error:
-            decky.logger.warning("Restauration des anneaux RGB : %s", error)
-        if self.watch:
-            self.watch.cancel()
-            try:
-                await self.watch
-            except asyncio.CancelledError:
-                pass
-        async with self.lock:
-            try:
-                await self._stop()
-            except Exception as e:
-                decky.logger.error("Restauration gyro : " + str(e))
+        await plugin_unload.unload(self, ogui_bridge=ogui_bridge, handle_gyro=handle_gyro)
