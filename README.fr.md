@@ -2,7 +2,11 @@
 
 [![Téléchargements sur GitHub (dernière version)](https://img.shields.io/github/downloads/Fing3rSalad/legion-go-2-controller/latest/total?label=T%C3%A9l%C3%A9chargements%20%28derni%C3%A8re%20version%29&logo=github)](https://github.com/Fing3rSalad/legion-go-2-controller/releases/latest)
 
-Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le menu d’accès rapide de Steam.
+[English](README.md)
+
+Plugin Decky pour la Lenovo Legion Go 2 sous Bazzite, accessible depuis le menu d’accès rapide de Steam.
+
+Le plugin suit la langue d’affichage de Steam. Il est disponible en français, en anglais, en allemand et en espagnol. Pour les autres langues, il s’affiche en anglais.
 
 > [!WARNING]
 > **InputPlumber 0.86.0 sous Bazzite peut inverser le lacet avec la manette virtuelle Steam Deck (`deck-uhid`).**
@@ -36,20 +40,20 @@ Plugin Decky indépendant pour la Legion Go 2 sous Bazzite, accessible depuis le
 
 | Fonction | Ce qu’elle permet |
 | :--- | :--- |
-| **[Manette virtuelle](#choix-de-la-manette-virtuelle)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
+| **[Manette virtuelle](#commandes)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
 | **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu via l’extension OpenGamepadUI. |
 | **[Protection de la batterie](#protection-de-la-batterie)** | Limiter la charge à 80 % grâce au mode de conservation Lenovo de la Legion Go 2. |
-| **[Réglages et test du gyroscope](#installation)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
-| **[Boutons supplémentaires](#boutons-supplémentaires)** | Sélectionner Desktop, Page, M1 ou M2 sur un curseur à quatre crans et choisir son action. |
-| **[Vibrations](#vibrations)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
-| **[Serveur Gyro DSU](#serveur-gyro-dsu)** | Transmettre le gyro de la Legion Go 2 aux jeux et émulateurs compatibles DSU/Cemuhook. |
-| **[Mode souris (FPS)](#mode-souris-fps)** | Régler la sensibilité de la manette droite à 500, 800, 1 200 ou 1 800 DPI. |
-| **[RGB des joysticks](#rgb-des-joysticks)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
-| **[Ventilation](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
+| **[Réglages et test du gyroscope](#commandes)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
+| **[Serveur Gyro DSU](#serveur-gyro-dsu)** | Transmettre les données de mouvement de la Legion Go 2 aux applications locales compatibles DSU/Cemuhook. |
+| **[Boutons supplémentaires](#commandes)** | Sélectionner Desktop, Page, M1 ou M2 sur un curseur à quatre crans et choisir son action. |
+| **[Vibrations](#commandes)** | Régler et tester les vibrations des manettes et activer séparément le retour haptique du pavé tactile. |
+| **[Mode souris (FPS)](#commandes)** | Régler la sensibilité de la manette droite à 500, 800, 1 200 ou 1 800 DPI. |
+| **[RGB des joysticks](#commandes)** | Régler l’effet, la luminosité et, selon l’effet, la couleur et la vitesse. Synchronisation avec la personnalisation Steam lorsqu’elle est disponible. |
+| **[Contrôle du ventilateur](#ventilateur)** | Legion Go 2 uniquement. Choisir une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel. |
 | **[Correction des commandes doublées](#masquage-du-generic-x-box-pad-en-double)** | Masquer le **Generic X-Box pad** en double dans Steam pour éviter les commandes doublées et les joueurs fantômes en multijoueur local. |
 | **[Profils par jeu](#profils-par-jeu)** | Enregistrer la manette virtuelle, la source du gyro, le serveur DSU, les boutons, les vibrations et les réglages CPU par jeu. Les réglages globaux reviennent à la fermeture du jeu. |
 | **[Batterie des contrôleurs](#batterie-des-contrôleurs)** | Voir le niveau de charge de chaque manette détachée à l’ouverture du panneau. |
-| **[Journal de diagnostic](#journal-de-diagnostic)** | Enregistrer un rapport directement dans Téléchargements depuis Modules. |
+| **[Journal de diagnostic](#journal-de-diagnostic)** | Enregistrer un rapport directement dans Téléchargements depuis la sélection des modules. |
 
 ### Visée au gyro dans Steam Input
 
@@ -60,12 +64,10 @@ Dans la configuration de la manette du jeu, règle l’axe horizontal du gyro se
 
 Ces réglages ont été testés dans **Roboquest** sur Legion Go 2. Decky sélectionne les capteurs actifs et Steam Input règle l’effet de leurs mouvements sur la visée.
 
-L’interface suit la langue de Steam. Le français, l’anglais, l’allemand et l’espagnol sont disponibles. Les autres langues utilisent l’anglais.
-
 ## Prérequis
 
 - **Lenovo Legion Go 2** sous **Bazzite**.
-- **Support expérimental** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. Le contrôle du ventilateur et la protection de la batterie sont disponibles sur la Legion Go 2.
+- **Prise en charge expérimentale** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. Le contrôle du ventilateur et la protection de la batterie sont disponibles sur la Legion Go 2.
 - **Decky Loader** et la configuration **InputPlumber** de Bazzite.
 - **OpenGamepadUI (OGUI)** pour changer de manette virtuelle. Installe l’extension OGUI facultative du plugin pour effectuer ce changement depuis Decky.
 
@@ -83,32 +85,25 @@ Si tu as installé une ancienne version de test appelée **Legion Go 2 Gyro Sele
 
 Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu d’accès rapide de Steam. Pour lui donner son propre onglet, installe Quick Tab et épingle **Legion Go 2 Controller** depuis sa liste de plugins installés. [Quick Tab sur GitHub](https://github.com/moi952/decky-quick-tab)
 
-La page principale donne accès à la manette virtuelle, au gyroscope, au DSU et aux affectations des boutons supplémentaires. Déplie **Réglages des contrôleurs** pour accéder aux vibrations, au mode souris (FPS) et au RGB. Déplie **Réglages système** pour accéder au Boost CPU, à la protection de la batterie, au ventilateur et à la sélection des modules.
+## Commandes
 
-Le bouton **Réglages système → Sélection des modules** permet de masquer et de désactiver des modules. Les réglages sont conservés pour une réactivation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Après avoir changé **Correction des commandes doublées**, utilise **Relancer Steam** si le bouton apparaît.
+La page principale donne accès à la manette virtuelle, au gyroscope, au DSU et aux affectations des boutons supplémentaires. Déplie **Réglages des contrôleurs** pour accéder aux vibrations, au mode souris (FPS) et au RGB des joysticks. Déplie **Réglages système** pour accéder au Boost CPU, à la protection de la batterie, au ventilateur et à la sélection des modules.
 
-## Profils par jeu
+Dans **Réglages système → Sélection des modules**, tu peux masquer et désactiver chaque module séparément. Le plugin conserve tes réglages pour la prochaine activation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Si le bouton **Relancer Steam** apparaît après avoir activé ou désactivé **Correction des commandes doublées**, utilise-le pour appliquer le changement.
 
-> [!WARNING]
-> **Configure tes profils par jeu dans Decky et garde le profil global dans OpenGamepadUI (OGUI).** Un profil de manette propre à un jeu dans OGUI peut prendre le dessus sur la manette virtuelle et les boutons choisis dans le plugin.
->
-> En mode Jeu, OGUI enregistre automatiquement les modifications quand tu quittes ses réglages de manette. Même si l’overlay affiche le jeu en cours, changer de manette peut modifier le réglage global. Pour limiter ce changement au jeu en cours, active **Utiliser un profil de jeu** dans Decky.
+- **Manette virtuelle** permet de choisir entre Xbox One Elite, DualSense Edge et Steam Deck. L’extension facultative OpenGamepadUI enregistre le choix global. Les profils par jeu d’OGUI peuvent remplacer ce choix. La manette Xbox One Elite ne dispose pas de gyroscope.
+- **Gyroscope** propose **Gauche**, **Droite** et **Les deux**. L’option **Les deux** rétablit les réglages d’origine du pilote Lenovo. InputPlumber transmet les mouvements à la manette virtuelle. Le plugin réapplique automatiquement le choix global au démarrage.
+- **Test gyroscope** apparaît sous la commande DSU dans **Gyroscope** avec Steam Deck et DualSense Edge. L’aperçu 3D et les barres de mouvement affichent les mesures des capteurs physiques sélectionnés.
+- Dans **Boutons supplémentaires**, sur la page principale, utilise le curseur à quatre crans pour sélectionner Desktop ou Page sur la manette gauche, ou M1 ou M2 sur la droite. Le menu **Action** affiche l’affectation actuelle du bouton sélectionné. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou central de la souris, ou **Clavier Steam** pour l’ouvrir en jeu. Sélectionne **Par défaut** pour rétablir l’action d’origine. Par défaut, Page ouvre OpenGamepadUI. **Guide + B** permet aussi de l’ouvrir.
+- **RGB des joysticks** propose les effets Statique, Pulsation, Chromatique et Arc-en-ciel. Lorsque le gestionnaire LED de Steam est disponible, le plugin synchronise l’effet, la luminosité et, selon l’effet, la couleur et la vitesse avec le menu **Personnalisation** de Steam. Le plugin utilise le pilote `hid-lenovo-go` pour rétablir la luminosité précédente si elle retombe à zéro au réveil.
+- **Vibrations** permet de régler l’intensité des vibrations des manettes via le pilote Lenovo. L’interrupteur **Retour haptique du pavé tactile** fonctionne indépendamment. Si les vibrations sont activées, **Tester les vibrations** fait brièvement vibrer la manette physique.
+- **Mode souris (FPS)** permet de régler la sensibilité de la manette droite selon les paliers DPI fournis par le pilote Lenovo. Le réglage est commun à tous les jeux et s’applique quand le commutateur physique FPS est activé.
+- **Contrôle du ventilateur** propose une vitesse fixe, une courbe commune ou une courbe par mode de puissance du micrologiciel.
+- **Correction des commandes doublées** masque automatiquement l’entrée **Generic X-Box pad** de la Legion Go 2 dans Steam. La manette virtuelle sélectionnée reste disponible.
 
-Lancer un jeu Steam ou un raccourci non-Steam depuis Steam et activer **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB, de ventilation et de protection de la batterie restent globaux.
+Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les manettes sont attachées et bougent ensemble, choisis **Les deux**.
 
-Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu.
-
-La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux modifiés dans Decky sont réappliqués au démarrage.
-
-À la fermeture du jeu, les manettes peuvent vibrer brièvement lorsque le plugin rétablit les réglages globaux de vibration s’ils diffèrent de ceux du profil du jeu.
-
-## Boost CPU
-
-L’interrupteur **Désactiver le Boost CPU** se trouve dans **Réglages système** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
-
-Le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
-
-Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Réglages système → Sélection des modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
+La désinstallation du plugin dans Decky retire son extension OGUI et rétablit les réglages d’origine des capteurs gyroscopiques. Si les manettes sont éteintes, une tâche temporaire réessaie à leur reconnexion, jusqu’au prochain redémarrage. OGUI conserve le dernier choix global de manette virtuelle.
 
 ## Batterie des contrôleurs
 
@@ -116,18 +111,9 @@ En haut du panneau, **Batterie des contrôleurs** affiche un dessin et le niveau
 
 ## Journal de diagnostic
 
+Le plugin conserve les 80 dernières transitions de la session en mémoire. Pour comprendre un retour au profil global, repère la sortie du jeu (`steam`), la cible attendue (`target.expected`) et sa confirmation par InputPlumber. Une confirmation tardive apparaît sous `target.confirmed_late`. Les temps sont exprimés en millisecondes depuis le chargement du plugin, hors veille. Les compteurs distinguent les signaux reçus des réveils du superviseur, qui peut traiter plusieurs signaux ensemble. Exporte le rapport avant de recharger Decky.
+
 Dans **Réglages système → Sélection des modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
-
-Le rapport conserve les 80 dernières transitions de la session en mémoire. Pour comprendre un retour au profil global, repère la sortie du jeu (`steam`), la cible attendue (`target.expected`) et sa confirmation par InputPlumber. Une confirmation tardive apparaît sous `target.confirmed_late`. Les temps sont exprimés en millisecondes depuis le chargement du plugin, hors veille. Les compteurs distinguent les signaux reçus des réveils du superviseur, qui peut traiter plusieurs signaux ensemble. Exporte le rapport avant de recharger Decky.
-
-## Boutons supplémentaires
-
-Dans **Boutons supplémentaires**, sur la page principale, utilise le curseur à quatre crans pour sélectionner Desktop ou Page sur la manette gauche, ou M1 ou M2 sur la droite. Le menu **Action** affiche l’affectation actuelle du bouton sélectionné. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou milieu, ou **Clavier Steam** pour l’ouvrir en jeu. Sélectionne **Par défaut** pour rétablir l’action d’origine. Par défaut, Page ouvre OpenGamepadUI. **Guide + B** permet aussi de l’ouvrir. Les choix sont conservés au redémarrage.
-Le plugin utilise les droits root de Decky pour régler les capteurs via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber. Les réglages s’appliquent à l’exécution.
-
-## Vibrations
-
-Choisis l’intensité des vibrations des manettes dans la section **Vibrations**. **Tester les vibrations** envoie un effet bref si les vibrations sont activées. L’interrupteur **Retour haptique du pavé tactile** agit séparément sur le pavé.
 
 ## Serveur Gyro DSU
 
@@ -138,26 +124,7 @@ Le serveur lit le gyro et l’accéléromètre de la manette droite. Le mode nat
 
 L’interrupteur est enregistré dans le profil de jeu actif ou dans les réglages globaux. Fermer le jeu rétablit le réglage global. La désinstallation dans Decky arrête le serveur, libère le port UDP et supprime l’exécutable. Le marqueur d’installation disparaît peu après le retrait du dossier du plugin.
 
-Le serveur est basé sur [LegionGoGyroDSU](https://github.com/Sooly890/LegionGoGyroDSU) de Sooly.
-Les sources du fork en lecture seule et les licences sont incluses dans `vendor/gyro-dsu`.
-
-## Mode souris (FPS)
-
-Le menu **Sensibilité** propose les paliers DPI fournis par le pilote Lenovo. Le réglage est commun à tous les jeux et s’applique quand le commutateur FPS de la manette droite est activé.
-
-## RGB des joysticks
-
-La section propose les effets Statique, Pulsation, Chromatique et Arc-en-ciel. Elle partage l’effet, la luminosité et, selon l’effet, la couleur et la vitesse avec le menu **Personnalisation** de Steam lorsque son gestionnaire LED est disponible. Le plugin utilise le pilote `hid-lenovo-go` pour rétablir la luminosité précédente si elle retombe à zéro au réveil.
-
-La détection de sortie de veille est adaptée de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), qui crédite [HueSync](https://github.com/honjow/HueSync) pour son implémentation RGB. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) et [LICENSE.HUESYNC](licenses/LICENSE.HUESYNC).
-
-## Choix de la manette virtuelle
-
-La section **Manette virtuelle** affiche la cible exposée par InputPlumber. Appuie sur **Installer l’extension OGUI**, puis sur **Relancer Steam**. Confirme pour fermer Steam et les jeux ouverts. Steam revient ensuite en mode Jeu. Lorsque l’extension répond, le curseur permet de choisir Xbox One Elite, DualSense Edge ou Steam Deck. OpenGamepadUI enregistre ce choix global et conserve les préférences propres à chaque jeu. Utilise OpenGamepadUI pour choisir d’autres types ou pour désactiver ou désinstaller l’extension.
-
-La désinstallation de Legion Go 2 Controller retire l’extension et rétablit l’état d’origine des capteurs. Si les manettes sont éteintes, une tâche temporaire attend leur reconnexion pendant le démarrage en cours. OpenGamepadUI conserve la dernière manette virtuelle globale.
-
-La cible Xbox One Elite ne transmet pas de mouvement gyro. Le choix des capteurs est conservé et s’applique de nouveau avec Steam Deck ou DualSense Edge.
+Le serveur repose sur [LegionGoGyroDSU](https://github.com/Sooly890/LegionGoGyroDSU) de Sooly. La version dérivée intégrée au plugin fonctionne en lecture seule et a été testée sur les manettes de la Legion Go 2. Ses sources et ses notices de licence se trouvent dans `vendor/gyro-dsu`.
 
 ## Masquage du Generic X-Box pad en double
 
@@ -171,25 +138,54 @@ Le contrôle du ventilateur est désactivé par défaut. Dans **Réglages systè
 
 Désactiver l’interrupteur rend le contrôle au micrologiciel. Une tâche temporaire lui rend aussi la main quand Decky arrête le plugin lors d’une désinstallation, d’une mise à jour ou d’un arrêt normal.
 
+## Profils par jeu
+
+> [!WARNING]
+> **Configure tes profils par jeu dans Decky et garde le profil global dans OpenGamepadUI (OGUI).** Un profil de manette propre à un jeu dans OGUI peut prendre le dessus sur la manette virtuelle et les boutons choisis dans le plugin.
+>
+> En mode Jeu, OGUI enregistre automatiquement les modifications quand tu quittes ses réglages de manette. Même si la surcouche affiche le jeu en cours, changer de manette peut modifier le réglage global. Pour limiter ce changement au jeu en cours, active **Utiliser un profil de jeu** dans Decky.
+
+Depuis Steam, lance un jeu Steam ou un raccourci non-Steam et active **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB, de ventilation et de protection de la batterie restent globaux.
+
+Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de la manette virtuelle passe par l’extension OpenGamepadUI.
+
+La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux de vibration modifiés dans Decky sont réappliqués au démarrage.
+
+À la fermeture du jeu, les manettes peuvent vibrer brièvement lorsque le plugin rétablit les réglages globaux de vibration s’ils diffèrent de ceux du profil du jeu.
+
+## Boost CPU
+
+L’interrupteur **Désactiver le Boost CPU** se trouve dans **Réglages système** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
+
+Le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
+
+Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Réglages système → Sélection des modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
+
 ## Protection de la batterie
 
 Sur une Legion Go 2 équipée d’un pilote Lenovo compatible, ouvre **Réglages système → Protection de la batterie**. L’interrupteur active le mode de conservation du micrologiciel. Lors du test, la charge s’est arrêtée à 80 % avec le chargeur branché. Si tu branches le chargeur près de 80 %, la batterie peut rester en attente jusqu’à ce que sa charge baisse davantage.
 
 Désactive l’interrupteur pour reprendre la charge standard au-delà de 80 %. Le réglage est global et sa persistance a été vérifiée après un redémarrage. Le micrologiciel conserve le mode choisi en cas de désinstallation du plugin.
 
-## Dépannage
+## Compatibilité et retours
 
-Le plugin ne remplace pas un profil Steam Input, et il nécessite une cible virtuelle exposant le gyro. En mode Bureau, si InputPlumber a sélectionné une cible Xbox à la place du contrôleur Steam Deck, restaurer deck-uhid d'abord. Tester avec Steam Input pour deck-uhid, ou sans Steam Input pour la DualSense Edge. Le serveur DSU n'est pas nécessaire; si un service DSU tourne indépendamment, ce plugin n'est pas prévu pour modifier ses données.
+Le plugin a été testé sur une Lenovo Legion Go 2 sous Bazzite avec InputPlumber 0.84, Decky 3.3.1 et OpenGamepadUI 0.46.1. Il utilise les droits root de Decky pour configurer les capteurs de mouvement physiques via le pilote HID Lenovo et appliquer les affectations de boutons via InputPlumber.
+
+Pour signaler un problème ou proposer une amélioration, [ouvre un ticket sur GitHub](../../issues/new/choose). Pour un problème de gyroscope, précise la manette virtuelle, la source du gyro, si les manettes étaient attachées ou détachées et le réglage Steam Input du jeu.
 
 ## Crédits
 
 Le code de ce plugin a été écrit par OpenAI Codex. Fing3rSalad a défini les fonctionnalités, guidé le développement, testé le plugin sur sa Legion Go 2 et maintient ce dépôt.
 
-Le moteur reprend du code GPLv3 de [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control), créé par Luke Cama (Rodpad), et du [fork de codingadventures](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist a contribué à la rétro-ingénierie du contrôleur embarqué. Cette intégration adapte le cycle de vie, la détection du réveil et la protection thermique.
+Le contrôle du ventilateur reprend du code GPLv3 de [LeGo2 Fan Control](https://github.com/Rodpad/LeGo2-Fan-Control), créé par Luke Cama (Rodpad), et du [fork de codingadventures](https://github.com/codingadventures/LeGo2-Fan-Control/tree/fe4c2023287856720f0c6c57dd73e866c7292a32). Undervoltologist a contribué à la rétro-ingénierie du contrôleur embarqué. Cette intégration adapte le cycle de vie, la détection du réveil et la protection thermique.
+
+La gestion du RGB des joysticks en sortie de veille est adaptée de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion), qui crédite [HueSync](https://github.com/honjow/HueSync) pour son implémentation RGB. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) et [LICENSE.HUESYNC](licenses/LICENSE.HUESYNC).
 
 Le plugin combiné est distribué sous [GPLv3](LICENSE). Le dossier [`licenses/`](licenses/) contient la [notice MIT d’origine](licenses/LICENSE.MIT) et les notices des composants tiers. Le ZIP d’installation inclut ces notices, les sources correspondantes et les scripts de compilation.
 
-## Construction
+Le test de retour de force est adapté de [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion/blob/402bc13ca2427c87b9ec77547c43fab13a363580/vibration_backend.py) de Rayek. Le code de vibration d’origine crédite piyush-tyagi-13 et M4ttiA. Les notices figurent dans [LICENSE.LEGIONGO2COMPANION](licenses/LICENSE.LEGIONGO2COMPANION) et [LICENSE.VIBRATION-MIT](licenses/LICENSE.VIBRATION-MIT).
+
+## Compilation
 
 ```sh
 npm ci --legacy-peer-deps
@@ -197,6 +193,6 @@ npm run build
 python3 package_release.py
 ```
 
-Les sources Python se trouvent dans [`backend/`](backend/). Le ZIP d’installation apparaît dans `build/` et place `main.py` et les modules Python à la racine du plugin pour Decky.
+Les sources Python se trouvent dans [`backend/`](backend/). Le ZIP d’installation apparaît dans `build/` et place `main.py` et les autres modules du même dossier à la racine du plugin pour Decky.
 
-Le testeur du gyro utilise les offsets HID documentés par [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
+Le décodeur du gyroscope utilise les décalages HID documentés par [LegionGo2Companion](https://github.com/Rayekkk/LegionGo2Companion).
