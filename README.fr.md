@@ -73,19 +73,11 @@ Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les au
 
 ## Installation
 
-L’extension OpenGamepadUI facultative permet de choisir la manette virtuelle et de gérer le Boost CPU. Elle est retirée lors de la désinstallation de Legion Go 2 Controller dans Decky.
+1. Télécharge le fichier `LegionGo2Controller-*.zip` depuis la [page des versions sur GitHub](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
+2. En mode Jeu de Steam, ouvre Decky. Active le **mode développeur**, puis choisis **Install Plugin from ZIP** dans le menu **Développeur**. Sélectionne le fichier ZIP téléchargé.
+3. Pour changer de manette virtuelle dans Decky, sélectionne **Installer l’extension OGUI**, puis **Relancer Steam**. Ferme les jeux en cours avant de confirmer.
 
-Pour migrer depuis **Legion Go 2 Gyro Selector**, désinstaller l’ancien nom dans Decky, puis installer le ZIP **Legion Go 2 Controller**. Le ZIP utilise le même dossier de réglages. Si l’extension OGUI a été retirée pendant la transition, utiliser **Installer l’extension OGUI** puis **Relancer Steam**.
-
-1. Dans le mode Jeu de Steam, ouvrir Decky Loader.
-2. Dans les paramètres Decky, activer le mode développeur puis ouvrir l'onglet Développeur.
-3. Choisir Install Plugin from ZIP puis sélectionner l'archive entière (ne pas décompresser).
-4. Ouvrir Legion Go 2 Controller dans Decky. Le curseur propose Gauche, Droite et Les deux.
-5. Avec une cible Steam Deck ou DualSense Edge, sélectionner **Test gyroscope** sous la commande DSU, dans **Gyroscope** pour ouvrir l’aperçu 3D. L’animation et les trois barres affichent les mesures des capteurs physiques sélectionnés. Le réglage **Les deux** rétablit l’état d’origine des capteurs.
-
-Le plugin sélectionne les capteurs via le pilote HID Lenovo. InputPlumber continue de transmettre le mouvement à la manette virtuelle. Le choix global est réappliqué automatiquement au démarrage et le plugin attend le retour des manettes après une déconnexion.
-
-Choisis **Gauche** ou **Droite** pour viser avec une seule manette détachée. Tu peux la faire pivoter plus librement d’une main, et les mouvements de l’autre manette n’affectent pas la visée. Quand les deux manettes sont attachées et bougent ensemble, choisis **Les deux**.
+Si tu as installé une ancienne version de test appelée **Legion Go 2 Gyro Selector**, désinstalle-la d’abord. La version actuelle reprend tes réglages existants.
 
 ## Menu d’accès rapide
 
