@@ -16,26 +16,6 @@ The plugin follows Steam’s display language. It includes English, French, Germ
 >
 > **DSU gyro is unaffected.** A synchronized capture points to the Steam Input gyro-to-stick conversion. The HID report shows the expected yaw direction, while the virtual right stick moves in the opposite direction. [Valve Steam Input report (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [InputPlumber report (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
-<p>
-  <a href="docs/screenshots/controller-and-gyro.jpg"><img src="docs/screenshots/controller-and-gyro.jpg" alt="Decky panel with the virtual controller, gyroscope and DSU controls" width="44%"></a>
-  <a href="docs/screenshots/system-settings.jpg"><img src="docs/screenshots/system-settings.jpg" alt="System settings with CPU Boost, 80% battery protection, fan control and module selection" width="44%"></a>
-</p>
-
-<details>
-<summary>More screenshots</summary>
-
-<p>
-  <a href="docs/screenshots/additional-buttons.jpg"><img src="docs/screenshots/additional-buttons.jpg" alt="Additional button mappings and the two collapsed settings menus" width="30%"></a>
-  <a href="docs/screenshots/vibration-and-fps.jpg"><img src="docs/screenshots/vibration-and-fps.jpg" alt="Controller vibration, touchpad haptics and FPS mouse sensitivity" width="30%"></a>
-  <a href="docs/screenshots/joystick-rgb.jpg"><img src="docs/screenshots/joystick-rgb.jpg" alt="Joystick lighting effect, color and brightness controls" width="30%"></a>
-</p>
-
-<p>
-  <a href="docs/screenshots/gyro-tester.jpg"><img src="docs/screenshots/gyro-tester.jpg" alt="Live 3D gyroscope preview showing a tilted Legion Go 2" width="90%"></a>
-</p>
-
-</details>
-
 ## Features
 
 | Feature | What it does |
@@ -64,6 +44,10 @@ In the game’s Steam Input controller layout, set the horizontal gyro axis acco
 
 These settings were tested in **Roboquest** on the Legion Go 2. Decky selects the active gyro sensors and Steam Input controls how their motion affects aiming.
 
+<p align="center">
+  <a href="docs/screenshots/gyro-tester.png?raw=true"><img src="docs/screenshots/gyro-tester.png" alt="Live 3D gyroscope test with the physical sensors selected" width="56%"></a>
+</p>
+
 ## Requirements
 
 - **Lenovo Legion Go 2** running **Bazzite**.
@@ -85,11 +69,22 @@ If you installed an earlier test build named **Legion Go 2 Gyro Selector**, unin
 
 By default, open **Legion Go 2 Controller** from the **Decky** tab in Steam’s Quick Access Menu. If you prefer a dedicated tab, install Quick Tab and pin **Legion Go 2 Controller** from its list of installed plugins. [Quick Tab on GitHub](https://github.com/moi952/decky-quick-tab)
 
+<p align="center">
+  <a href="docs/screenshots/controller-and-gyro.png?raw=true"><img src="docs/screenshots/controller-and-gyro.png" alt="Virtual controller, gyroscope source and DSU server" width="34%"></a>
+  <a href="docs/screenshots/buttons-and-vibration.png?raw=true"><img src="docs/screenshots/buttons-and-vibration.png" alt="Additional button mapping, vibration and touchpad haptics" width="30%"></a>
+  <a href="docs/screenshots/fps-and-rgb.png?raw=true"><img src="docs/screenshots/fps-and-rgb.png" alt="FPS mouse sensitivity and joystick RGB lighting" width="31%"></a>
+</p>
+
 ## Controls
 
 The main panel keeps the virtual controller, gyroscope, DSU toggle and additional button mappings within reach. Expand **Controller settings** for vibration, FPS mouse mode and joystick RGB. Expand **System settings** for CPU Boost, battery protection, fan control and module selection.
 
 Open **System settings → Module selection** to hide and disable individual modules. Your settings are retained for re-enabling a module. Disabling **Per-game profiles** immediately restores the enabled modules’ global settings. Disabling **Fan control** returns control to the firmware. After toggling **Double input fix**, use **Restart Steam** when prompted to apply the change.
+
+<p align="center">
+  <a href="docs/screenshots/system-settings.png?raw=true"><img src="docs/screenshots/system-settings.png" alt="System settings for CPU Boost, battery protection, fan control and modules" width="27%"></a>
+  <a href="docs/screenshots/modules.png?raw=true"><img src="docs/screenshots/modules.png" alt="Module selection and individual on/off switches" width="57%"></a>
+</p>
 
 - **Virtual controller** switches between Xbox One Elite, DualSense Edge and Steam Deck. The optional OpenGamepadUI extension saves the global selection. Game-specific OGUI profiles can override it. Xbox One Elite has no gyro.
 - **Gyroscope** offers Left, Right and Both. **Both** restores the original Lenovo driver settings. InputPlumber sends motion to the virtual controller. The global gyro choice is restored automatically at startup.
@@ -137,6 +132,10 @@ After uninstalling, restart Steam to remove the filter entries added by the plug
 ## Fan control
 
 Fan control is off by default. In **System settings**, turn on **Fan control** and open **Fan settings**. There, choose a fixed speed or edit a shared curve or separate curves for the four firmware power modes. Curve settings include stepped or interpolated speeds and smoothing. Select **Apply** to save changes. Use one fan-control utility at a time.
+
+<p align="center">
+  <a href="docs/screenshots/fan-settings.png?raw=true"><img src="docs/screenshots/fan-settings.png" alt="Fan speed, temperature and part of the fan curve for Performance mode" width="56%"></a>
+</p>
 
 Turning the switch off returns control to the firmware. A temporary task also returns control to the firmware when Decky stops the plugin during uninstall, an update or a normal shutdown.
 

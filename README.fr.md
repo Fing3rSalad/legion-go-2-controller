@@ -16,26 +16,6 @@ Le plugin suit la langue d’affichage de Steam. Il est disponible en français,
 >
 > **Le gyro DSU continue de fonctionner normalement.** Une capture synchronisée pointe vers la conversion du gyro en mouvement de stick dans Steam Input. Le rapport HID indique le sens de lacet attendu, tandis que le stick droit virtuel bouge dans le sens opposé. [Signalement à Valve pour Steam Input (#14040)](https://github.com/ValveSoftware/steam-for-linux/issues/14040) · [Signalement à InputPlumber (#844)](https://github.com/ShadowBlip/InputPlumber/issues/844)
 
-<p>
-  <a href="docs/screenshots/controller-and-gyro.jpg"><img src="docs/screenshots/controller-and-gyro.jpg" alt="Panneau Decky avec les réglages de la manette virtuelle, du gyroscope et du DSU" width="44%"></a>
-  <a href="docs/screenshots/system-settings.jpg"><img src="docs/screenshots/system-settings.jpg" alt="Réglages système avec le Boost CPU, la limite de charge à 80 %, le ventilateur et les modules" width="44%"></a>
-</p>
-
-<details>
-<summary>Plus de captures d’écran</summary>
-
-<p>
-  <a href="docs/screenshots/additional-buttons.jpg"><img src="docs/screenshots/additional-buttons.jpg" alt="Affectations des boutons supplémentaires et les deux menus de réglages repliés" width="30%"></a>
-  <a href="docs/screenshots/vibration-and-fps.jpg"><img src="docs/screenshots/vibration-and-fps.jpg" alt="Vibrations, retour haptique du pavé tactile et sensibilité du mode souris FPS" width="30%"></a>
-  <a href="docs/screenshots/joystick-rgb.jpg"><img src="docs/screenshots/joystick-rgb.jpg" alt="Réglages de l’effet, de la couleur et de la luminosité des joysticks" width="30%"></a>
-</p>
-
-<p>
-  <a href="docs/screenshots/gyro-tester.jpg"><img src="docs/screenshots/gyro-tester.jpg" alt="Aperçu 3D en direct du testeur gyro montrant une Legion Go 2 inclinée" width="90%"></a>
-</p>
-
-</details>
-
 ## Fonctionnalités
 
 | Fonction | Ce qu’elle permet |
@@ -64,6 +44,10 @@ Dans la configuration de la manette du jeu, règle l’axe horizontal du gyro se
 
 Ces réglages ont été testés dans **Roboquest** sur Legion Go 2. Decky sélectionne les capteurs actifs et Steam Input règle l’effet de leurs mouvements sur la visée.
 
+<p align="center">
+  <a href="docs/screenshots/gyro-tester.png?raw=true"><img src="docs/screenshots/gyro-tester.png" alt="Test du gyroscope en 3D avec les capteurs physiques sélectionnés" width="56%"></a>
+</p>
+
 ## Prérequis
 
 - **Lenovo Legion Go 2** sous **Bazzite**.
@@ -85,11 +69,22 @@ Si tu as installé une ancienne version de test appelée **Legion Go 2 Gyro Sele
 
 Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu d’accès rapide de Steam. Pour lui donner son propre onglet, installe Quick Tab et épingle **Legion Go 2 Controller** depuis sa liste de plugins installés. [Quick Tab sur GitHub](https://github.com/moi952/decky-quick-tab)
 
+<p align="center">
+  <a href="docs/screenshots/controller-and-gyro.png?raw=true"><img src="docs/screenshots/controller-and-gyro.png" alt="Manette virtuelle, source du gyroscope et serveur DSU" width="34%"></a>
+  <a href="docs/screenshots/buttons-and-vibration.png?raw=true"><img src="docs/screenshots/buttons-and-vibration.png" alt="Affectation des boutons supplémentaires, vibrations et retour haptique du pavé tactile" width="30%"></a>
+  <a href="docs/screenshots/fps-and-rgb.png?raw=true"><img src="docs/screenshots/fps-and-rgb.png" alt="Sensibilité du mode souris FPS et éclairage RGB des joysticks" width="31%"></a>
+</p>
+
 ## Commandes
 
 La page principale donne accès à la manette virtuelle, au gyroscope, au DSU et aux affectations des boutons supplémentaires. Déplie **Réglages des contrôleurs** pour accéder aux vibrations, au mode souris (FPS) et au RGB des joysticks. Déplie **Réglages système** pour accéder au Boost CPU, à la protection de la batterie, au ventilateur et à la sélection des modules.
 
 Dans **Réglages système → Sélection des modules**, tu peux masquer et désactiver chaque module séparément. Le plugin conserve tes réglages pour la prochaine activation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Si le bouton **Relancer Steam** apparaît après avoir activé ou désactivé **Correction des commandes doublées**, utilise-le pour appliquer le changement.
+
+<p align="center">
+  <a href="docs/screenshots/system-settings.png?raw=true"><img src="docs/screenshots/system-settings.png" alt="Réglages système du Boost CPU, de la protection de la batterie, du ventilateur et des modules" width="27%"></a>
+  <a href="docs/screenshots/modules.png?raw=true"><img src="docs/screenshots/modules.png" alt="Sélection des modules et interrupteurs individuels" width="57%"></a>
+</p>
 
 - **Manette virtuelle** permet de choisir entre Xbox One Elite, DualSense Edge et Steam Deck. L’extension facultative OpenGamepadUI enregistre le choix global. Les profils par jeu d’OGUI peuvent remplacer ce choix. La manette Xbox One Elite ne dispose pas de gyroscope.
 - **Gyroscope** propose **Gauche**, **Droite** et **Les deux**. L’option **Les deux** rétablit les réglages d’origine du pilote Lenovo. InputPlumber transmet les mouvements à la manette virtuelle. Le plugin réapplique automatiquement le choix global au démarrage.
@@ -135,6 +130,10 @@ Après désinstallation, relance Steam pour retirer les entrées ajoutées par l
 ## Ventilateur
 
 Le contrôle du ventilateur est désactivé par défaut. Dans **Réglages système**, active **Contrôle du ventilateur**, puis ouvre **Réglages** pour choisir une vitesse fixe, une courbe commune ou une courbe pour chacun des quatre modes de puissance du micrologiciel. Les courbes peuvent fonctionner par paliers ou par interpolation, avec ou sans lissage. Sélectionne **Appliquer** pour enregistrer. Utilise un seul outil de ventilation à la fois.
+
+<p align="center">
+  <a href="docs/screenshots/fan-settings.png?raw=true"><img src="docs/screenshots/fan-settings.png" alt="Vitesse du ventilateur, température et extrait de la courbe du mode Performance" width="56%"></a>
+</p>
 
 Désactiver l’interrupteur rend le contrôle au micrologiciel. Une tâche temporaire lui rend aussi la main quand Decky arrête le plugin lors d’une désinstallation, d’une mise à jour ou d’un arrêt normal.
 
