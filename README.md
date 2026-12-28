@@ -1,4 +1,4 @@
-![Legion Go 2 Controller — Decky plugin for Bazzite](docs/legion-go-2-controller-banner.png)
+![Legion Go 2 Controller — Decky plugin for Bazzite](docs/legion-go-2-controller-banner.svg)
 
 [![Downloads on GitHub (latest release)](https://img.shields.io/github/downloads/Fing3rSalad/legion-go-2-controller/latest/total?label=Downloads%20%28latest%20release%29&logo=github)](https://github.com/Fing3rSalad/legion-go-2-controller/releases/latest)
 
@@ -77,8 +77,7 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 1. Download the `LegionGo2Controller-*.zip` asset from [GitHub Releases](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
 2. In Steam Gaming Mode, open Decky. Enable **Developer Mode** and choose **Install Plugin from ZIP** in the **Developer** menu. Select the downloaded ZIP.
-3. Open **Legion Go 2 Controller** and select **Left**, **Right**, or **Both** in the gyroscope section.
-4. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
+3. To change the virtual controller in Decky, select **Install OGUI extension** and then **Restart Steam**. Confirm after closing any open games.
 
 If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings.
 
