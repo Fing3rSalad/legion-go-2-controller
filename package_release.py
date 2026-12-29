@@ -15,6 +15,7 @@ PLUGIN_FOLDER = "LegionGo2GyroSelector"
 BACKEND_SOURCES = (
     "button_keys.py",
     "cpu_profile.py",
+    "detached_gyro.py",
     "diagnostics.py",
     "event_supervisor.py",
     "fan_control.py",

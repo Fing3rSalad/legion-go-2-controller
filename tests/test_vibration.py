@@ -24,6 +24,32 @@ class VibrationTests(unittest.TestCase):
         self.journal = self.root / "vibration-profile.json"
         self.vibration = Vibration(Mock(), driver=driver, inputs=self.root / "input", journal=self.journal)
 
+    def test_offline_receiver_defers_writes_and_preserves_pending_restore(self):
+        device = self.device.rename(self.root / "controller-61ED")
+        for side in ("left_handle", "right_handle"):
+            (device / side).mkdir()
+            (device / side / "rumble_mode").write_text("unknown")
+        haptics = device / "touchpad/vibration_enabled"
+        haptics.write_text("unknown")
+        with patch("backend.vibration.write_setting") as write:
+            self.assertIsNone(self.vibration.apply_profile({"intensity": "low"}))
+            self.assertFalse(self.journal.exists())
+            self.assertIsNone(self.vibration.status()["intensity"])
+            self.assertFalse(self.vibration.status()["canTest"])
+            write.assert_not_called()
+        # DInput with one handle online must still work.
+        mode = device / "left_handle/rumble_mode"
+        mode.write_text("fps")
+        self.assertTrue(self.vibration.apply_profile({"intensity": "low"}))
+        saved = self.journal.read_bytes()
+        mode.write_text("unknown")
+        self.assertIsNone(self.vibration.apply_profile({}))
+        self.assertEqual(self.journal.read_bytes(), saved)
+        haptics.write_text("true")
+        self.assertTrue(self.vibration.apply_profile({}))
+        self.assertEqual((device / "rumble_intensity").read_text().strip(), "medium")
+        self.assertFalse(self.journal.exists())
+
     def test_touchpad_haptics_and_controller_intensity_are_independent(self):
         self.assertTrue(self.vibration.apply_profile({}, global_settings={"touchpad": False}))
         status = self.vibration.status()

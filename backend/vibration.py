@@ -215,8 +215,18 @@ class Vibration:
                 pass
         return None
 
+    def _offline(self, device):
+        # The receiver still reports a valid intensity with both handles off.
+        # 61ED alone is also a valid DInput device. Require explicit unknown
+        # replies, never infer disconnection from a read error.
+        return (device is not None and PRODUCT.fullmatch(device.name)[1] == "61ED"
+                and all(self._value(device, attr) == "unknown" for attr in
+                        (TOUCHPAD, "left_handle/rumble_mode", "right_handle/rumble_mode")))
+
     def _status(self, failed=False):
         device = self.device()
+        if self._offline(device):
+            device = None
         intensity = self._value(device, INTENSITY)
         touchpad = self._value(device, TOUCHPAD)
         return {"intensity": intensity if intensity in LEVELS else None,
@@ -252,6 +262,7 @@ class Vibration:
         scratch.replace(self.journal)
 
     def apply_profile(self, desired, expected_owner=None, *, global_settings=None):
+        """Return True on success, False on failure, None while waiting for HID reconnect."""
         # Retry the whole transaction so a replaced device is resolved again.
         delays = (0, .2, .5, 1)
         for attempt, delay in enumerate(delays, 1):
@@ -288,6 +299,8 @@ class Vibration:
             device = self.device()
             if device is None:
                 return False
+            if self._offline(device):
+                return None
             owner = self.owner if desired else saved["owner"]
             if baseline and saved["owner"] != owner:
                 self._record_global(baseline, owner)
@@ -325,7 +338,7 @@ class Vibration:
     def test(self):
         with self.lock:
             device = self.device()
-            if device is None or self._value(device, INTENSITY) not in LEVELS[1:]:
+            if device is None or self._offline(device) or self._value(device, INTENSITY) not in LEVELS[1:]:
                 return self._status(failed=True)
             endpoint = self.endpoint(device)
             if endpoint is None:

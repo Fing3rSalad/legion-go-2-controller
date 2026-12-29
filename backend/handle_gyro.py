@@ -44,6 +44,20 @@ def handle_switches(driver):
     return candidates[0]
 
 
+def handles_offline(driver=DRIVER):
+    """Classify a stalled initialization only when both handles are absent."""
+    try:
+        switches = handle_switches(driver)
+        # 61ED alone can also mean DInput. The idle receiver reports firmware
+        # zero for both handles and unknown (not disabled) for both IMUs.
+        return all("61ED." in path.parent.parent.name
+                   and path.read_text().strip() == "unknown"
+                   and path.with_name("firmware_version").read_text().strip() == "0"
+                   for path in switches.values())
+    except (OSError, RuntimeError, UnicodeError):
+        return False
+
+
 def read_switch(path):
     for attempt in range(3):
         try:
@@ -65,12 +79,21 @@ def read_switch(path):
 
 
 def write_switch(path, enabled):
-    try:
-        path.write_text("true\n" if enabled else "false\n")
-    except OSError as error:
-        if error.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
-            raise HandlesUnavailable(f"IMU disconnected: {path}") from error
-        raise
+    for attempt in range(2):
+        try:
+            path.write_text("true\n" if enabled else "false\n")
+            break
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENODEV, errno.ENXIO):
+                raise HandlesUnavailable(f"IMU disconnected: {path}") from error
+            if error.errno != errno.ETIMEDOUT:
+                raise
+            # A wireless handle can apply the write but miss the acknowledgement.
+            if read_switch(path) == enabled:
+                return
+            if attempt:
+                raise HandlesInitializing(f"IMU write timed out: {path}") from error
+            time.sleep(.06)
     if read_switch(path) != enabled:
         raise RuntimeError(f"Lenovo HID driver did not confirm the IMU state in {path}")
 

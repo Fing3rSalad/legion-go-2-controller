@@ -87,6 +87,24 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
 
+    async def test_detached_motion_continues_during_hid_retry(self):
+        p = self.plugin
+        p.detached = Mock(mode="left")
+        p.gyro_filter = Mock()
+        pending = self.backend.handle_gyro.HandlesInitializing
+        p.gyro_filter.apply.side_effect = [pending(), None, None]
+        apply = self.backend.Plugin._apply_gyro_filter
+        with patch.object(self.backend.targets, "composite_name", return_value="Lenovo Legion Go 2"), \
+                patch.object(self.backend.native_gyro, "JOURNAL", self.settings / "missing"):
+            with self.assertRaises(pending):
+                apply(p, "right")
+            p.detached.configure.assert_not_called()
+            apply(p, "right")
+            p.detached.configure.assert_called_once_with("right")
+            p.target = "xbox-elite"
+            apply(p, "native")
+            p.detached.configure.assert_called_with(None)
+
     async def test_gyro_initialization_uses_latest_mode_without_rescanning_targets(self):
         p = self.plugin
         p._refresh_target = AsyncMock()
@@ -103,6 +121,21 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
                          ["gyroInitializing", "leftActive"])
         p._refresh_target.assert_not_called()
         self.assertIsNone(p.gyro_retry)
+
+    async def test_gyro_warning_only_when_offline_state_is_unconfirmed(self):
+        p = self.plugin
+        p._apply_gyro_filter.side_effect = self.backend.handle_gyro.HandlesInitializing()
+        for offline in (True, False):
+            with patch.object(asyncio, "sleep", new_callable=AsyncMock), \
+                    patch.object(self.backend.handle_gyro, "handles_offline", return_value=offline), \
+                    patch.object(self.backend.decky.logger, "warning") as warn:
+                await p._refresh_gyro()
+                await p.gyro_retry
+                self.assertEqual(warn.call_count, int(not offline))
+                self.assertIsNone(p.gyro_retry)
+        p._apply_gyro_filter.side_effect = None
+        await p._refresh_gyro()
+        self.assertEqual(p.message, "nativeRestored")
 
     async def test_unknown_gyro_retries_are_bounded_and_coalesced(self):
         p = self.plugin
@@ -669,6 +702,23 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         p.vibration.apply_profile.assert_called_with({}, global_settings={"intensity": "high"})
         self.assertFalse(p.vibration_profile_failed)
         self.assertIsNone(p.vibration_retry)
+
+    async def test_offline_vibration_waits_for_reconnect_and_uses_current_profile(self):
+        p = self.plugin
+        p.global_vibration = {"intensity": "high"}
+        p.profiles["123"] = {"controller": "", "mode": "native", "buttons": {},
+                             "vibration": {"intensity": "low"}}
+        p.vibration.device = Mock(return_value=Path("receiver"))
+        p.vibration.apply_profile = Mock(side_effect=[None, None, True])
+        await p.set_active_game(123, "Game")
+        self.assertFalse(p.vibration_profile_failed)
+        await p.set_active_game(None, "")
+        self.assertIsNone(p.applied_vibration)
+        self.assertFalse(p.vibration_profile_failed)
+        self.assertIsNone(p.vibration_retry)
+        await p._sync_vibration(force=True)
+        p.vibration.apply_profile.assert_called_with({}, global_settings={"intensity": "high"})
+        self.assertEqual(p.applied_vibration, {})
 
     async def test_global_vibration_retries_are_bounded(self):
         p = self.plugin

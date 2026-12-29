@@ -35,6 +35,22 @@ class HandleGyroTests(unittest.TestCase):
     def state(self):
         return tuple(read_switch(path) for path in self.switches().values())
 
+    def test_offline_requires_both_unknown_switches_and_absent_firmware(self):
+        from backend.handle_gyro import handles_offline
+        self.device = self.make_device("61ED.0003")
+        for path in self.switches().values():
+            path.write_text("unknown\n")
+            path.with_name("firmware_version").write_text("0\n")
+        self.assertTrue(handles_offline(self.driver))
+        right = self.switches()["right"]
+        right.write_text("false")
+        self.assertFalse(handles_offline(self.driver))
+        right.write_text("unknown")
+        right.with_name("firmware_version").write_text("260310a")
+        self.assertFalse(handles_offline(self.driver))
+        right.unlink()
+        self.assertFalse(handles_offline(self.driver))
+
     def test_selects_sides_and_restores_original_values_after_restart(self):
         write_switch(self.device / "right_handle" / "imu_enabled", False)
         self.gyro.apply("right")
@@ -104,6 +120,17 @@ class HandleGyroTests(unittest.TestCase):
         self.gyro.apply("native", verify_native=True)
         self.assertEqual(self.state(), (False, True))
         self.assertFalse(self.journal.exists())
+
+    def test_timed_out_write_already_applied(self):
+        with patch.object(Path, "write_text", side_effect=TimeoutError(errno.ETIMEDOUT, "Timeout")) as write:
+            write_switch(self.switches()["right"], True)
+            self.assertEqual(write.call_count, 1)
+
+    def test_unconfirmed_write_retries_once_then_defers(self):
+        with patch.object(Path, "write_text", side_effect=TimeoutError(errno.ETIMEDOUT, "Timeout")) as write:
+            with self.assertRaises(HandlesInitializing):
+                write_switch(self.switches()["right"], False)
+            self.assertEqual(write.call_count, 2)
 
     def test_retries_a_driver_read_timeout(self):
         with patch.object(Path, "read_text", side_effect=[OSError(errno.ETIMEDOUT, "Timeout"), "true\n"]):

@@ -36,6 +36,7 @@ vibration = _load_sibling("vibration")
 game_profiles = _load_sibling("game_profiles")
 cpu_profile = _load_sibling("cpu_profile")
 gyro_dsu = _load_sibling("gyro_dsu")
+detached_gyro = _load_sibling("detached_gyro")
 native_gyro = _load_sibling("native_gyro")
 handle_gyro = _load_sibling("handle_gyro")
 steam_controller_filter = _load_sibling("steam_controller_filter")
@@ -73,6 +74,7 @@ class Plugin(event_supervisor.EventSupervisor):
         self.gyro_reader = None
         self.gyro_test_lock = asyncio.Lock()
         self.gyro_filter = None
+        self.detached = None
         self.gyro_retry = None
         self.gyro_filter_lock = threading.Lock()
         self.relay = Path(__file__).with_name("relay.py")
@@ -755,8 +757,8 @@ class Plugin(event_supervisor.EventSupervisor):
                     if (self.closing or not self.modules["vibration"]
                             or (self._active_profile() or {}).get("vibration")):
                         return
-                    await self._sync_vibration({}, force=True, retry=True)
-                    if self.applied_vibration == {}:
+                    confirmed = await self._sync_vibration({}, force=True, retry=True)
+                    if confirmed is not False:
                         return
         finally:
             if self.vibration_retry is asyncio.current_task():
@@ -789,11 +791,12 @@ class Plugin(event_supervisor.EventSupervisor):
             confirmed = await asyncio.to_thread(self.vibration.apply_profile, desired,
                                                 global_settings=self.global_vibration)
             self.applied_vibration = desired.copy() if confirmed else None
-            if not confirmed and not desired and not retry and not self.closing:
+            if confirmed is False and not desired and not retry and not self.closing:
                 self.vibration_retry = asyncio.create_task(self._retry_global_vibration())
-            self.vibration_profile_failed = not confirmed and device is not None
+            self.vibration_profile_failed = confirmed is False and device is not None
             if failed != self.vibration_profile_failed:
                 self.vibration_revision += 1
+            return confirmed
         finally:
             self.vibration_in_flight = False
 
@@ -1118,6 +1121,13 @@ class Plugin(event_supervisor.EventSupervisor):
 
     def _apply_gyro_filter(self, mode):
         with self.gyro_filter_lock:
+            enabled = (not self.closing and self.modules["gyro"]
+                       and self.target in ("deck-uhid", "ds5-edge")
+                       and targets.composite_name() == "Lenovo Legion Go 2")
+            # Keep forwarding the last confirmed mode while the Lenovo driver
+            # enables the next sensor, including across a delayed HID retry.
+            if self.detached and not enabled:
+                self.detached.configure(None)
             if self.closing:
                 mode = "native"
             # Recover a D-Bus filter left by the previous test build before using sysfs.
@@ -1132,6 +1142,10 @@ class Plugin(event_supervisor.EventSupervisor):
                     suspend_threshold=joystick_rgb.SUSPEND_THRESHOLD_SECONDS, recovery=recovery)
             self.gyro_filter.apply(mode, cancel_deferred=not self.closing,
                                    verify_native=self.modules["gyro"] and not self.closing)
+            if enabled and not self.closing:
+                if self.detached is None:
+                    self.detached = detached_gyro.DetachedGyro(self._relay_api(), decky.logger)
+                self.detached.configure(mode)
 
     async def _retry_gyro(self):
         # hid-lenovo-go has no readiness notification after bind. Only retry
@@ -1149,6 +1163,13 @@ class Plugin(event_supervisor.EventSupervisor):
                             self._retry_input()
                         self._notify_panel()
                         return
+            offline = await asyncio.to_thread(handle_gyro.handles_offline)
+            if self.closing or self.message != "gyroInitializing":
+                return
+            if offline:
+                self.trace.record("gyro.handles_offline")
+                decky.logger.info("Gyro | both handles offline, awaiting controller event")
+                return
             self.trace.record("gyro.retry_exhausted")
             decky.logger.warning("Gyro | HID settings still unknown, awaiting controller event")
         finally:

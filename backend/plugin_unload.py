@@ -60,6 +60,8 @@ async def unload(self, *, ogui_bridge, handle_gyro):
     started = time.monotonic()
     self.closing = True
     readers = _stop_decky_readers()
+    if getattr(self, "detached", None):
+        await asyncio.to_thread(self.detached.close)
 
     def trace(label):
         decky.logger.info("Unload +%.0f ms | %s", (time.monotonic() - started) * 1000, label)
