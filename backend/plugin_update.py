@@ -73,7 +73,8 @@ def check(home, current, confirmed=""):
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError("Missing SHA-256")
     dest = downloads(home) / name
-    result = dict(version=version, path=str(dest))
+    body = release.get("body")
+    result = dict(version=version, path=str(dest), notes=body.strip() if isinstance(body, str) else "")
     if dest.exists() or dest.is_symlink():
         try:
             verify(dest, version, digest[7:])

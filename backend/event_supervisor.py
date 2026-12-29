@@ -19,7 +19,8 @@ class EventSupervisor:
         if sys.platform == "linux":
             self.bus_watch = asyncio.create_task(self._system_events.watch(
                 lambda: self._input_changed("system_bus"), self._resume, self._joystick_rgb.suspend_offset,
-                self._joystick_rgb.SUSPEND_THRESHOLD_SECONDS, decky.logger))
+                self._joystick_rgb.SUSPEND_THRESHOLD_SECONDS, decky.logger,
+                suspend=lambda: self.overlay.suspend(self.target if self.target_name else None)))
         if session_home and hasattr(time, "CLOCK_BOOTTIME"):
             self.controller_events = asyncio.create_task(self._watch_controller_events(session_home))
             self.power_button_watch = asyncio.create_task(self._power_button.watch(
@@ -61,6 +62,7 @@ class EventSupervisor:
 
     def _resume(self):
         self.trace.record("resume")
+        self.overlay.resume()
         self.resumed.set()
         self.fan_changed.set()
         self._check_ogui_after_session_change()

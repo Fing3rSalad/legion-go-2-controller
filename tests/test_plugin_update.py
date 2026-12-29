@@ -37,6 +37,13 @@ class PluginUpdateTests(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
+    def test_release_notes_before_download(self):
+        for body, expected in ((None, ""), ("  ", ""), ("  ## Notes\n- Amélioration  ", "## Notes\n- Amélioration")):
+            self.release["body"] = body
+            result = update.check(self.home, "1.3.2-beta.5")
+            self.assertEqual(result["notes"], expected)
+            self.assertFalse(Path(result["path"]).exists())
+
     def test_stable_only(self):
         for version in ("1.3.2", "1.3.3-beta.1", "1.10.0"):
             self.assertEqual(update.check(self.home, version)["status"], "current")

@@ -94,6 +94,8 @@ async def unload(self, *, ogui_bridge, handle_gyro):
     home = decky.DECKY_USER_HOME
     submit = asyncio.get_running_loop().run_in_executor
     handoffs = {}
+    if hasattr(self, "overlay"):
+        handoffs["Arrêt de la protection overlay"] = asyncio.create_task(self.overlay.close())
     fan_watch = getattr(self, "fan_watch", None)
     if fan_watch is not None:
         fan_watch.cancel()

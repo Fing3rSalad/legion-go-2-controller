@@ -27,6 +27,8 @@ BACKEND_SOURCES = (
     "main.py",
     "native_gyro.py",
     "ogui_bridge.py",
+    "overlay_guard.py",
+    "overlay_supervisor.py",
     "plugin_unload.py",
     "plugin_update.py",
     "power_button.py",

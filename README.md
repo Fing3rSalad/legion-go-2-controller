@@ -65,6 +65,8 @@ The plugin is designed for Bazzite with OpenGamepadUI. SteamOS, CachyOS, and oth
 
 If you installed an earlier test build named **Legion Go 2 Gyro Selector**, uninstall that entry first. The current build reads the existing settings.
 
+For updates, select the version button at the bottom of the plugin to check for a newer stable release and read its GitHub release notes. Choose **Download** to save the ZIP after SHA-256 verification, then install it through Decky’s **Developer** menu as in step 2.
+
 ## Quick Access Menu
 
 By default, open **Legion Go 2 Controller** from the **Decky** tab in Steam’s Quick Access Menu. If you prefer a dedicated tab, install Quick Tab and pin **Legion Go 2 Controller** from its list of installed plugins. [Quick Tab on GitHub](https://github.com/moi952/decky-quick-tab)
@@ -140,6 +142,10 @@ Fan control is off by default. In **System settings**, turn on **Fan control** a
 Turning the switch off returns control to the firmware. A temporary task also returns control to the firmware when Decky stops the plugin during uninstall, an update or a normal shutdown.
 
 ## Game profiles
+
+**Steam overlay protection** is built into Legion Go 2 Controller in Game Mode. If you have the standalone Steam Overlay Guard plugin, uninstall it before using this feature. Enable a game profile and select DualSense Edge or Xbox One Elite. Once the target is active, turn on protection below the controller selector. It defaults to off for each game. Disabling it in **Modules** stops the relay and keeps your preferences.
+
+Use it when Steam Input is disabled and the game responds to navigation in the Steam menu or Quick Access Menu. It does not check or change Steam Input. Steam Deck mode always bypasses protection. The opening button press can still reach the game, and an input may slip through during wake. Motion sensors remain available.
 
 > [!WARNING]
 > **Configure per-game profiles in Decky and keep the global profile in OpenGamepadUI (OGUI).** An OGUI game profile can override the virtual controller and button mappings you select in the plugin.

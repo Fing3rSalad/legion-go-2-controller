@@ -33,6 +33,7 @@ joystick_rgb = _load_sibling("joystick_rgb")
 fan_logic = _load_sibling("fan_logic")
 fan_control = _load_sibling("fan_control")
 vibration = _load_sibling("vibration")
+overlay_supervisor = _load_sibling("overlay_supervisor")
 game_profiles = _load_sibling("game_profiles")
 cpu_profile = _load_sibling("cpu_profile")
 gyro_dsu = _load_sibling("gyro_dsu")
@@ -47,7 +48,7 @@ _BATTERY_CHARGE_TYPES = Path("/sys/class/power_supply/BAT0/charge_types")
 _BATTERY_PRODUCT_VERSION = Path("/sys/class/dmi/id/product_version")
 
 MODES = game_profiles.MODES
-MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "profiles", "cpu")
+MODULES = ("controller", "gyro", "dsu", "buttons", "vibration", "fps", "rgb", "fan", "filter", "overlayGuard", "profiles", "cpu")
 
 
 class Plugin(event_supervisor.EventSupervisor):
@@ -88,6 +89,9 @@ class Plugin(event_supervisor.EventSupervisor):
         self.cpu_retry_after = 0
         self.global_boost_disabled = False
         self.modules = dict.fromkeys(MODULES, True)
+        self.overlay = overlay_supervisor.OverlaySupervisor(
+            self._notify_panel, lambda: self._input_changed("overlay_resume_expiry"))
+        self.overlay_supported = targets.composite_name() == "Lenovo Legion Go 2"
         self.rgb = await asyncio.to_thread(joystick_rgb.JoystickRgb, logger=decky.logger,
                                            cache_path=self.dir / "rgb-brightness.json")
         self.dsu = gyro_dsu.GyroDsu(self.dir / "gyro-dsu-installed", decky.logger)
@@ -313,7 +317,9 @@ class Plugin(event_supervisor.EventSupervisor):
     def _result(self):
         return {"modules": self.modules.copy(), "moduleAvailable": {
                     "dsu": self.dsu_supported, "fan": self.fan.model_supported, "filter": self.steam_filter is not None,
-                    "cpu": self.has_root},
+                    "overlayGuard": self.overlay_supported, "cpu": self.has_root},
+                "overlayAvailable": self._overlay_available(),
+                "overlayState": self.overlay.state,
                 "mode": self.mode, "state": self.status, "message": self.message,
                 "target": self.target, "targetName": self.target_name,
                 "buttons": self.buttons, "buttonsActive": self.buttons_active,
@@ -362,7 +368,9 @@ class Plugin(event_supervisor.EventSupervisor):
             except OSError:
                 self.modules[name] = not enabled
                 raise
-            if name == "fan":
+            if name == "overlayGuard":
+                await self._sync_overlay()
+            elif name == "fan":
                 await asyncio.to_thread(self.fan.set_module_enabled, enabled)
                 self.fan_changed.set()
             elif name == "rgb":
@@ -401,6 +409,45 @@ class Plugin(event_supervisor.EventSupervisor):
     def _active_profile(self):
         selected = self.profiles.get(self.game_id) if self.modules["profiles"] else None
         return selected if selected is not None and selected.get("enabled", True) else None
+
+    def _overlay_scope(self):
+        profile = self._active_profile()
+        if (self.overlay_supported and self.modules["overlayGuard"] and self.modules["controller"]
+                and not self.closing and not self.game_ambiguous and profile
+                and profile["controller"] in overlay_supervisor.TARGETS):
+            return profile
+        return None
+
+    def _overlay_available(self):
+        profile = self._overlay_scope()
+        # A failed target read clears the name but can retain the previous ID.
+        return bool(profile and self.profile_active and self.target_name and self.ogui["state"] == "ready"
+                    and self.target == profile["controller"])
+
+    async def _sync_overlay(self, *, restart=False):
+        profile = self._overlay_scope()
+        # The worker also verifies the live composite and target on every route change.
+        opted = profile and profile.get("overlayGuard") is True
+        self.overlay.check_scope(self.game_id if opted else None, profile["controller"] if opted else None)
+        game = self.game_id if opted and self._overlay_available() else None
+        # OGUI's wall-clock heartbeat expires during sleep. Keep only the
+        # existing worker for a confirmed matching device and opted-in game.
+        if (not game and opted and not restart and self.profile_active and self.target_name
+                and self.target == profile["controller"] and self.ogui["state"] in ("waiting", "unavailable")
+                and self.overlay.retain(self.game_id, self.target)):
+            return
+        if self.overlay.game and not game:
+            decky.logger.info("Overlay guard scope ended opted=%s active=%s target=%s expected=%s ogui=%s",
+                              bool(opted), self.profile_active, self.target if self.target_name else "unknown",
+                              profile["controller"] if profile else None, self.ogui["state"])
+        await self.overlay.sync(game, restart=restart)
+
+    async def restart_overlay(self, app_id):
+        async with self.lock:
+            if (self._overlay_available() and game_profiles.app_id(app_id) == self.game_id
+                    and self.overlay.state in ("error", "offline")):
+                await self._sync_overlay(restart=True)
+        return self._result()
 
     def _dsu_blocked(self):
         return self.modules["gyro"] and self.mode == "left" and self.target != "xbox-elite"
@@ -513,6 +560,11 @@ class Plugin(event_supervisor.EventSupervisor):
                 return self._result()
             settings = self.profiles.get(game)
             if settings is None or not settings.get("enabled", True):
+                return self._result()
+            if field == "overlayGuard":
+                if type(value) is bool and self._overlay_available():
+                    self._store_game_profile(game, {**settings, field: value})
+                    await self._sync_overlay()
                 return self._result()
             candidate = {**settings}
             if field in ("controller", "mode"):
@@ -653,6 +705,13 @@ class Plugin(event_supervisor.EventSupervisor):
         """Switch effective inputs without writing the global settings."""
         selected = self._active_profile()
         active = selected is not None
+        # Drop a stale scope before applying another game's settings. During a
+        # target switch leave the live route to the worker until OGUI returns.
+        if self.overlay.game and (self.overlay.game != self.game_id or not active
+                                  or not self.modules["controller"] or not selected.get("overlayGuard")):
+            decky.logger.info("Overlay guard profile changed game=%s active=%s", self.game_id, active)
+            self.overlay.check_scope(None, None)
+            await self.overlay.sync(None)
         if sync_vibration:
             await self._sync_vibration(selected.get("vibration", {}) if active else {})
         mode = (selected["mode"] if active else self.global_mode) if self.modules["gyro"] else "native"
@@ -683,6 +742,7 @@ class Plugin(event_supervisor.EventSupervisor):
         switch_controller = (controller != self.controller_blocked and
                              (recover or (controller_needed and time.monotonic() >= self.controller_retry_at)))
         if not inputs_changed and not switch_controller:
+            await self._sync_overlay()
             await self._sync_dsu()
             return
         self.trace.record("profile", scope="game" if active else "global",
@@ -746,6 +806,7 @@ class Plugin(event_supervisor.EventSupervisor):
             decky.logger.warning("Application du profil de jeu : %s", error)
             self.profile_message = "profileApplyFailed"
         finally:
+            await self._sync_overlay()
             await self._sync_dsu()
 
     async def _retry_global_vibration(self):

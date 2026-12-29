@@ -68,8 +68,8 @@ class SystemEvents:
     def _receive(self, message, *_):
         if self._member(message) == b"PrepareForSleep":
             sleeping = C.c_int()
-            if self._read(message, b"b", C.byref(sleeping)) > 0 and not sleeping.value:
-                self._pending.add("resume")
+            if self._read(message, b"b", C.byref(sleeping)) > 0:
+                self._pending.add("suspend" if sleeping.value else "resume")
         else:
             self._pending.add("input")
         return 0
@@ -86,7 +86,7 @@ class SystemEvents:
         self._callback = None
 
 
-async def watch(changed, resume, offset, threshold, logger):
+async def watch(changed, resume, offset, threshold, logger, *, suspend=None):
     loop = asyncio.get_running_loop()
     failed = False
     while True:
@@ -102,6 +102,8 @@ async def watch(changed, resume, offset, threshold, logger):
             while True:
                 ready.clear()
                 changes = bus.drain()
+                if "suspend" in changes and suspend:
+                    suspend()
                 if "resume" in changes:
                     resume()
                 elif "input" in changes:

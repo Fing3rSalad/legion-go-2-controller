@@ -15,7 +15,8 @@ import { SettingsSection } from "./settings-section";
 type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string;
-  gameProfile?: {vibration?: VibrationOverrides} | null};
+  overlayAvailable: boolean; overlayState: string;
+  gameProfile?: {overlayGuard?: boolean; vibration?: VibrationOverrides} | null};
 type PluginStatus = Status & ProfileStatus & {
   modules: Record<ModuleName, boolean>;
   moduleAvailable: Partial<Record<ModuleName, boolean>>;
@@ -35,7 +36,8 @@ const restartSteam = callable<[],PluginStatus>("restart_steam");
 const setController = callable<[Controller],PluginStatus>("set_controller");
 const setMode = callable<[Mode],PluginStatus>("set_mode");
 const setButton = callable<[Button,string],PluginStatus>("set_button");
-const updateGameProfile = callable<[string, Button | VibrationField | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
+const updateGameProfile = callable<[string, Button | VibrationField | "overlayGuard" | "controller" | "mode", string | boolean],PluginStatus>("update_game_profile");
+const restartOverlay = callable<[string],PluginStatus>("restart_overlay");
 const setGameProfileEnabled = callable<[string, boolean],PluginStatus>("set_game_profile_enabled");
 const setCpuBoostDisabled = callable<[string | null, boolean],PluginStatus>("set_cpu_boost_disabled");
 type BatteryProtectionStatus = {enabled: boolean | null; failed: boolean};
@@ -49,7 +51,7 @@ const saveDiagnostic = callable<[], string>("save_diagnostic");
 const moduleLabels = {
   controller: "virtualController", gyro: "moduleGyro", dsu: "gyroDsu", buttons: "extraButtons",
   vibration: "vibration", fps: "fpsMouse", rgb: "moduleRgb", fan: "fanControl",
-  filter: "moduleFilter", profiles: "moduleProfiles", cpu: "moduleCpuBoost",
+  filter: "moduleFilter", overlayGuard: "overlayGuard", profiles: "moduleProfiles", cpu: "moduleCpuBoost",
 } satisfies Record<string, MessageKey>;
 type ModuleName = keyof typeof moduleLabels;
 const setModule = callable<[ModuleName, boolean], PluginStatus>("set_module");
@@ -394,6 +396,16 @@ function BatteryProtection({t, visible}: {t: (key: MessageKey) => string; visibl
   </PanelSectionRow>;
 }
 
+function OverlayGuardToggle({description, ...props}: ComponentProps<typeof ToggleField>) {
+  const [focused, setFocused] = useState(false);
+  return <div onFocusCapture={() => setFocused(true)}
+    onBlurCapture={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+    }}>
+    <ToggleField {...props} highlightOnFocus description={focused ? description : undefined}/>
+  </div>;
+}
+
 function Content({syncWatchers, readCachedStatus}: {
   syncWatchers: (status: PluginStatus) => void;
   readCachedStatus: () => PluginStatus | undefined;
@@ -518,6 +530,7 @@ function Content({syncWatchers, readCachedStatus}: {
   const inputsLocked = !statusConfirmed || busy || gameAmbiguous;
   const profileEnabled = status?.profileEnabled ?? false;
   const profileGame = profileEnabled ? gameId ?? null : null;
+  const overlayError = status?.overlayState === "offline" || status?.overlayState === "error";
   const buttonInputsLocked = inputsLocked || !status || !enabled("buttons");
 
   const dsuInstallOffered = !!dsu && !dsu.blocked && !dsu.installed && dsuInstallScope === profileGame;
@@ -646,6 +659,18 @@ function Content({syncWatchers, readCachedStatus}: {
           () => profileGame ? updateGameProfile(profileGame, "controller", fallbackController) : setController(fallbackController))}>
           {t("chooseSteamDeck")}
         </ButtonItem></PanelSectionRow>}
+      {profileGame && status?.overlayAvailable && !controllerPreview && <>
+        <PanelSectionRow>
+          <OverlayGuardToggle label={t("overlayGuard")} description={t("overlayGuardHelp")}
+            checked={status.gameProfile?.overlayGuard === true} disabled={inputsLocked}
+            onChange={value => invoke(() => updateGameProfile(profileGame, "overlayGuard", value))}/>
+        </PanelSectionRow>
+        {overlayError && status.gameProfile?.overlayGuard && <PanelSectionRow>
+          <ButtonItem layout="below" disabled={inputsLocked} onClick={() => invoke(() => restartOverlay(profileGame))}>
+            {t("overlayRestart")}
+          </ButtonItem>
+        </PanelSectionRow>}
+      </>}
       {!status?.gameId && status?.profileMessage && <PanelSectionRow>
         <Field description={statusText(status.profileMessage)} focusable={false}/>
       </PanelSectionRow>}

@@ -109,6 +109,8 @@ def profile(value, button_keys, cpu_validator=None):
         return None
     if vibration:
         settings["vibration"] = vibration
+    if type(value.get("overlayGuard")) is bool:
+        settings["overlayGuard"] = value["overlayGuard"]
     if type(value.get("dsu")) is bool:
         settings["dsu"] = value["dsu"]
     cpu = cpu_validator(value.get("cpu")) if cpu_validator is not None else None

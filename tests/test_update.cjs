@@ -5,17 +5,20 @@ const source = ts.transpileModule(fs.readFileSync("src/update.tsx", "utf8"), {
   compilerOptions: {module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2020, jsx:ts.JsxEmit.ReactJSX}
 }).outputText;
 let day = 1, calls = 0, offline = false, status, saved;
-const jsx = (_, props) => props;
+let modal, response = {status:"current"};
+const tokens = [];
+const jsx = (component, props) => typeof component === "function" ? component(props) : props;
 const mocks = {
   "../package.json": require("../package.json"),
-  "@decky/api": {callable: () => async () => {
+  "@decky/api": {callable: () => async token => {
+    tokens.push(token);
     calls++;
     if (offline) throw Error("offline");
-    return {status:"current"};
+    return response;
   }, toaster:{toast(){}}},
-  "@decky/ui": {},
+  "@decky/ui": {showModal: dialog => {modal = dialog;}},
   "react/jsx-runtime": {jsx, jsxs:jsx},
-  react: {useEffect: fn => fn(), useState: initial => [initial, next => {
+  react: {useRef: current => ({current}), useEffect: fn => fn(), useState: initial => [initial, next => {
     if (typeof next === "string") status = next;
   }]},
 };
@@ -50,5 +53,31 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   assert.equal(calls, 3);
   assert.equal(status, "updateCurrent");
-  console.log("Daily update checks OK");
+  assert.equal(modal, undefined);
+  response = {status:"available", version:"1.4.0", path:"test.zip", token:"verified",
+    notes:"## Changes\r\n- **Overlay**\n[Guide](https://example.org)"};
+  day++;
+  open();
+  await flush();
+  assert.equal(modal, undefined);
+  open().onClick();
+  await flush();
+  assert.equal(modal.strTitle, "updateNotes · 1.4.0");
+  const notes = () => modal.strDescription.children[0].children[0].children;
+  assert.equal(notes(), "Changes\n• Overlay\nGuide");
+  assert.equal(modal.strOKButtonText, "updateDownload");
+  assert.ok(tokens.every(token => token === ""));
+  response = {...response, status:"saved"};
+  modal.onOK();
+  await flush();
+  assert.equal(tokens.at(-1), "verified");
+  for (const state of ["saved", "conflict"]) {
+    response = {...response, status:state, notes:""};
+    open().onClick();
+    await flush();
+    assert.equal(notes(), "updateNoNotes");
+    assert.equal(modal.onOK, undefined);
+    assert.equal(modal.strOKButtonText, "updateClose");
+  }
+  console.log("Daily checks, release notes and download confirmation OK");
 })();

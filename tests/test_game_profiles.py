@@ -87,6 +87,95 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
 
+    async def prepare_overlay(self):
+        p = self.plugin
+        p.overlay._spawn = AsyncMock()
+        p.overlay_supported = True
+        await p.set_active_game(4294967294, "Shortcut")
+        await p.set_game_profile_enabled(4294967294, True)
+        p.target_name = "DualSense Edge"
+        await p.update_game_profile(4294967294, "controller", "ds5-edge")
+        self.assertTrue(p._result()["overlayAvailable"])
+        self.assertFalse(p._active_profile().get("overlayGuard", False))
+        p.overlay._spawn.assert_not_called()
+        return p
+
+    async def test_resume_keeps_existing_guard_only_for_matching_target(self):
+        p = await self.prepare_overlay()
+        await p.update_game_profile(p.game_id, "overlayGuard", True)
+        worker = p.overlay.process = Mock(pid=42)
+        p.overlay.state, p.overlay.live_target = "active", "ds5-edge"
+        p.overlay.suspend(p.target)
+        p.overlay.resume()
+        p.ogui["state"] = "waiting"
+        await p._sync_overlay()
+        self.assertTrue(p.overlay.waiting)
+        self.assertIs(p.overlay.process, worker)
+        self.assertFalse(p._overlay_available())
+        p.overlay.sleep_scope = None  # The worker already restored GamepadOnly.
+        p.ogui["state"] = "unavailable"
+        await p._sync_overlay()
+        worker.stdin.close.assert_not_called()
+        p.ogui["state"] = "ready"
+        await p._sync_overlay()
+        p.overlay._spawn.assert_awaited_once()
+        self.assertTrue(p._overlay_available())
+        p.target = "deck-uhid"
+        worker.wait = AsyncMock()
+        p.overlay.reader = asyncio.create_task(asyncio.sleep(0))
+        await p._sync_overlay()
+        worker.stdin.close.assert_called_once()
+        self.assertIsNone(p.overlay.game)
+        self.assertIsNone(p.overlay.retained)
+
+    async def test_overlay_scope_and_persistence(self):
+        p = await self.prepare_overlay()
+        await p.update_game_profile(p.game_id, "overlayGuard", True)
+        self.assertEqual(p.overlay.game, "4294967294")
+        saved = json.loads(p.pref.read_text())["profiles"]
+        restored = self.backend.game_profiles.load(saved, self.backend.button_keys)
+        self.assertTrue(restored[p.game_id]["overlayGuard"])
+        await p.update_game_profile(p.game_id, "controller", "xbox-elite")
+        p.overlay._spawn.assert_awaited_once()
+        await p.update_game_profile(p.game_id, "controller", "deck-uhid")
+        self.assertIsNone(p.overlay.game)
+        self.assertFalse(p._result()["overlayAvailable"])
+        await p.update_game_profile(p.game_id, "controller", "ds5-edge")
+        self.assertEqual(p.overlay.game, p.game_id)
+        await p.set_module("overlayGuard", False)
+        self.assertFalse(p._result()["overlayAvailable"])
+        self.assertIsNone(p.overlay.game)
+        self.assertTrue(p._active_profile()["overlayGuard"])
+        await p.set_module("overlayGuard", True)
+        self.assertEqual(p.overlay.game, p.game_id)
+        await p.set_active_game(800, "Unconfigured")
+        self.assertIsNone(p.overlay.game)
+        await p.set_active_game(4294967294, "Shortcut")
+        self.assertEqual(p.overlay.game, p.game_id)
+        await p.set_active_game(None, "", ambiguous=True)
+        self.assertIsNone(p.overlay.game)
+
+    async def test_overlay_write_requires_confirmed_target_and_current_profile(self):
+        p = await self.prepare_overlay()
+        await p.update_game_profile(999, "overlayGuard", True)
+        await p.update_game_profile(p.game_id, "overlayGuard", 1)
+        p.target_name = ""
+        await p.update_game_profile(p.game_id, "overlayGuard", True)
+        p.target_name, p.target = "Steam Deck", "deck-uhid"
+        await p.update_game_profile(p.game_id, "overlayGuard", True)
+        p.overlay._spawn.assert_not_called()
+        self.assertNotIn("overlayGuard", p._active_profile())
+
+    async def test_overlay_profile_disable_and_exit(self):
+        p = await self.prepare_overlay()
+        await p.update_game_profile(p.game_id, "overlayGuard", True)
+        await p.set_game_profile_enabled(p.game_id, False)
+        self.assertIsNone(p.overlay.game)
+        await p.set_game_profile_enabled(p.game_id, True)
+        self.assertEqual(p.overlay.game, p.game_id)
+        await p.set_active_game(None, "")
+        self.assertIsNone(p.overlay.game)
+
     async def test_detached_motion_continues_during_hid_retry(self):
         p = self.plugin
         p.detached = Mock(mode="left")

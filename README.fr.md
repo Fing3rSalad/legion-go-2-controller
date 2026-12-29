@@ -65,6 +65,8 @@ Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les au
 
 Si tu as installé une ancienne version de test appelée **Legion Go 2 Gyro Selector**, désinstalle-la d’abord. La version actuelle reprend tes réglages existants.
 
+Pour rechercher une version stable plus récente et lire ses notes de mise à jour GitHub, sélectionne le bouton de version en bas du plugin. Choisis **Télécharger** pour enregistrer le ZIP après vérification de son empreinte SHA-256, puis installe-le depuis le menu **Développeur** de Decky comme à l’étape 2.
+
 ## Menu d’accès rapide
 
 Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu d’accès rapide de Steam. Pour lui donner son propre onglet, installe Quick Tab et épingle **Legion Go 2 Controller** depuis sa liste de plugins installés. [Quick Tab sur GitHub](https://github.com/moi952/decky-quick-tab)
@@ -138,6 +140,10 @@ Le contrôle du ventilateur est désactivé par défaut. Dans **Réglages systè
 Désactiver l’interrupteur rend le contrôle au micrologiciel. Une tâche temporaire lui rend aussi la main quand Decky arrête le plugin lors d’une désinstallation, d’une mise à jour ou d’un arrêt normal.
 
 ## Profils par jeu
+
+La **protection overlay Steam** est intégrée à Legion Go 2 Controller en mode Jeu. Si tu utilises le plugin autonome Steam Overlay Guard, désinstalle-le avant d’activer cette fonction. Active un profil de jeu et choisis DualSense Edge ou Xbox One Elite. Une fois la cible active, l’interrupteur apparaît sous le sélecteur. Il est désactivé par défaut pour chaque jeu. Désactiver la fonction dans **Modules** arrête le relais et conserve tes préférences.
+
+Active cette option si le jeu réagit à la navigation dans le menu Steam ou le menu d’accès rapide quand Steam Input est désactivé. Le plugin ne vérifie ni ne modifie Steam Input. La cible Steam Deck est toujours exclue. L’appui d’ouverture peut encore atteindre le jeu, tout comme une commande en sortie de veille. Le gyroscope reste disponible.
 
 > [!WARNING]
 > **Configure tes profils par jeu dans Decky et garde le profil global dans OpenGamepadUI (OGUI).** Un profil de manette propre à un jeu dans OGUI peut prendre le dessus sur la manette virtuelle et les boutons choisis dans le plugin.
