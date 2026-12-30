@@ -1048,6 +1048,32 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(messages, ["first\n", "last"])
             self.assertEqual(await socket._read_single_line(stream), "")
 
+    async def test_reloaded_handles_eof_itself_even_when_reporting_decky_400(self):
+        class UnixSocket:
+            async def _read_single_line(self, reader):
+                return (await reader.readline()).decode()
+
+            async def _listen_for_method_call(self, reader):
+                while True:
+                    line = await self._read_single_line(reader)
+                    if reader.at_eof():
+                        return line
+
+        unload = self.backend.plugin_unload
+        original = UnixSocket._read_single_line
+        stream = asyncio.StreamReader()
+        with patch.dict(sys.modules, {"decky_loader.localplatform.localsocket":
+                                      SimpleNamespace(UnixSocket=UnixSocket)}), \
+                patch.dict("os.environ", DECKY_VERSION="v4.0.0"):
+            unload.guard_decky_eof()
+            self.assertIs(UnixSocket._read_single_line, original)
+            task = asyncio.create_task(UnixSocket()._listen_for_method_call(stream))
+            await asyncio.sleep(0)
+            readers = unload._stop_decky_readers()
+            stream.feed_eof()
+            self.assertEqual(await task, "")
+            self.assertEqual(readers, [])
+
     async def test_unload_stops_only_decky_socket_reader_before_eof(self):
         class UnixSocket:
             async def _listen_for_method_call(self, stream):

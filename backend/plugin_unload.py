@@ -9,6 +9,12 @@ import time
 import decky
 
 
+def _needs_eof_guard(listener):
+    # DeckyReloaded also reports v4.0.0, but its listener already checks
+    # reader.at_eof(). Leave that loop and its shutdown to the loader.
+    return listener is not None and "at_eof" not in listener.co_names
+
+
 def guard_decky_eof():
     """Keep Decky 4.0.0's server responsive if EOF beats the SIGTERM callback."""
     if os.environ.get("DECKY_VERSION") != "v4.0.0":
@@ -20,7 +26,7 @@ def guard_decky_eof():
     socket = getattr(module, "UnixSocket", None)
     read = getattr(socket, "_read_single_line", None)
     listener = getattr(getattr(socket, "_listen_for_method_call", None), "__code__", None)
-    if not listener or not iscoroutinefunction(read) or getattr(read, "_legion_eof", False):
+    if not _needs_eof_guard(listener) or not iscoroutinefunction(read) or getattr(read, "_legion_eof", False):
         return
 
     async def read_line(self, reader):
@@ -46,7 +52,7 @@ def _stop_decky_readers():
         module = sys.modules.get(name)
         listener = getattr(getattr(module, "UnixSocket", None), "_listen_for_method_call", None)
         code = getattr(listener, "__code__", None)
-        if code is None:
+        if not _needs_eof_guard(code):
             continue
         for task in asyncio.all_tasks():
             if task is not asyncio.current_task() and getattr(task.get_coro(), "cr_code", None) is code:
