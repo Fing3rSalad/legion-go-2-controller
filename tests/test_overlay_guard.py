@@ -9,6 +9,8 @@ modules = {k: MagicMock() for k in ("dbus", "dbus.mainloop", "dbus.mainloop.glib
 with patch.dict(sys.modules, modules):
     from backend import overlay_guard as guard
 
+detect_route = guard.detect
+
 
 class TestGuard(unittest.TestCase):
     def setUp(self):
@@ -30,6 +32,7 @@ class TestGuard(unittest.TestCase):
     def begin(self, target="ds5-edge", kind=48, valid=True, previous=None):
         g = self.g
         g.started = time.monotonic()
+        g.restore_mode = self.mode
         g.identity = self.detect.return_value = (":1.1", "/composite", "/dbus0", target)
         g.ws = MagicMock()
         g.ws.get_state.return_value = guard.Soup.WebsocketState.OPEN
@@ -38,6 +41,37 @@ class TestGuard(unittest.TestCase):
         value = [[555], kind, 1, 0, valid, previous or kind, True]
         payload.get_data.return_value = guard.json.dumps({"id": 1, "result": {"result": {"value": value}}})
         g.message(g.ws, 1, payload)
+
+    def test_detect_only_unclaimed_modes_and_recheck_original(self):
+        values = dict(GamepadOrder=["/composite"], Name="Lenovo Legion Go 2",
+                      TargetDevices=["/gamepad0"], DbusDevices=["/dbus0"], DeviceType="ds5-edge")
+        self.properties.return_value.Get.side_effect = lambda iface, key, **kw: values[key]
+        self.g.bus.get_name_owner.return_value = ":1.1"
+        for mode in range(4):
+            values["InterceptMode"] = mode
+            expected = self.detect.return_value if mode in (0, 1) else None
+            self.assertEqual(detect_route(self.g.bus), expected)
+            for initial in (0, 1):
+                self.assertEqual(detect_route(self.g.bus, initial), expected if mode == initial else None)
+
+    def test_standalone_menu_wake_and_restore(self):
+        for target in guard.TYPES:
+            self.mode = 0
+            self.wake(target)
+            self.assertEqual(self.mode, 3)
+            self.assertEqual(self.subprocess.Popen.call_args.args[0][-4], "0")
+            self.reset_mode(0)
+            self.assertEqual(self.mode, 3)
+            self.g.stop("idle")
+            self.assertEqual(self.mode, 0)
+
+    def test_wake_leaves_another_idle_mode_untouched(self):
+        for initial in (0, 1):
+            self.mode = initial
+            self.wake()
+            self.reset_mode(1 - initial)
+            self.assertIsNone(self.g.backup)
+            self.assertEqual(self.mode, 1 - initial)
 
     def test_other_game_releases_and_cannot_rearm(self):
         self.begin()

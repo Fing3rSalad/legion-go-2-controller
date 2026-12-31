@@ -1,14 +1,60 @@
-"""Validate saved Boost settings and migrate recovery state from earlier betas."""
+"""CPU Boost preferences, direct Linux control and legacy OGUI migration."""
 
 import json
 from pathlib import Path
 import subprocess
+import threading
 
 
 PROPERTIES = {"boost": "BoostEnabled", "smt": "SmtEnabled", "cores": "CoresEnabled"}
 BUS = ("busctl", "--system", "--timeout=2s", "--json=short")
 CPU = ("org.shadowblip.PowerStation", "/org/shadowblip/Performance/CPU", "org.shadowblip.CPU")
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+BOOST = Path("/sys/devices/system/cpu/cpufreq/boost")
+
+
+class DirectBoost:
+    """Hold only an explicit override and recover it across Decky reloads."""
+
+    def __init__(self, directory):
+        self.journal = directory / "direct-boost.json"
+        self.lock = threading.Lock()
+
+    def read(self):
+        value = BOOST.read_text().strip()
+        if value not in ("0", "1"):
+            raise ValueError("Invalid CPU Boost state")
+        return value == "1"
+
+    def sync(self, requested):
+        with self.lock:
+            if requested is None and not self.journal.exists():
+                return
+            boot = BOOT_ID.read_text().strip()
+            baseline = None
+            if self.journal.exists():
+                record = json.loads(self.journal.read_text())
+                if record["boot"] == boot and type(record["baseline"]) is bool:
+                    baseline = record["baseline"]
+                else:
+                    self.journal.unlink()
+            if baseline is None and requested is None:
+                return
+            current = self.read()
+            if baseline is None:
+                baseline = current
+                temporary = self.journal.with_suffix(".tmp")
+                temporary.write_text(json.dumps({"boot": boot, "baseline": current}))
+                temporary.replace(self.journal)
+            desired = baseline if requested is None else requested
+            if current != desired:
+                BOOST.write_text("1" if desired else "0")
+                if self.read() != desired:
+                    raise RuntimeError("CPU Boost readback mismatch")
+            if requested is None:
+                self.journal.unlink()
 
 
 def process_start():

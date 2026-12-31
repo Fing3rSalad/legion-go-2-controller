@@ -16,7 +16,7 @@ class Recovery(unittest.TestCase):
         code = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
                     and getattr(n.targets[0], "id", None) == "RECOVERY")
         # Replace busctl with a log of its arguments.
-        code = code.split("cmd = ")[0] + "print('restore', *args)"
+        code = code.split("cmd = ")[0] + "print('restore', *args, restore_mode)"
         self.worker = subprocess.Popen([sys.executable, "-IS", "-c", "import time;time.sleep(20)"])
         self.addCleanup(self.worker.wait)
         self.addCleanup(self.worker.kill)
@@ -30,7 +30,7 @@ class Recovery(unittest.TestCase):
         for fd in fds:
             self.addCleanup(os.close, fd)
         self.helper = subprocess.Popen([sys.executable, "-IBSu", "-c", code, *map(str, fds),
-            ":1.2", "/test", "example"], pass_fds=fds, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            "0", ":1.2", "/test", "example"], pass_fds=fds, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(self.helper.__exit__, None, None, None)
         self.addCleanup(self.helper.kill)
 
@@ -41,7 +41,7 @@ class Recovery(unittest.TestCase):
 
     def check_restore(self):
         self.assertEqual(self.helper.wait(8), 0)
-        self.assertEqual(self.helper.stdout.read(), b"restore :1.2 /test example InterceptMode\n")
+        self.assertEqual(self.helper.stdout.read(), b"restore :1.2 /test example InterceptMode 0\n")
 
     def test_exit(self):
         self.worker.kill()

@@ -38,6 +38,7 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
             backend = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(backend)
         self.backend = backend
+        self.enterContext(patch.object(backend.targets, "os_id", return_value="bazzite"))
         self.enterContext(patch.object(backend.cpu_profile, "read_cpu",
                                       return_value=({"boost": True, "smt": True, "cores": 16}, 16)))
         self.cpu_policy = {}
@@ -86,6 +87,170 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
     async def stop_background_task(self):
         self.plugin.rgb_watch.cancel()
         await asyncio.gather(self.plugin.rgb_watch, return_exceptions=True)
+
+    async def use_direct(self):
+        p = self.plugin
+        self.enterContext(patch.object(self.backend.targets, "direct_enabled", return_value=True))
+        p._ogui_call.reset_mock()
+        await p._upgrade_ogui()
+        self.assertEqual(p.ogui["state"], "direct")
+
+        def select(target):
+            previous, self.controller = self.controller, target
+            return previous
+
+        p.direct.select = Mock(side_effect=select)
+        p.direct.restore = Mock()
+        return p
+
+    async def test_direct_game_restores_saved_global_and_recovers_recreated_device(self):
+        p = await self.use_direct()
+        await p.set_controller("ds5-edge")
+        self.assertEqual(json.loads(p.pref.read_text())["directController"], "ds5-edge")
+        for game, mode in [(123, "left"), (3801199253, "right")]:
+            p.profiles[str(game)] = {"controller": "xbox-elite", "mode": mode, "buttons": {}}
+            await p.set_active_game(game, "Game")
+            self.assertEqual((self.controller, p.mode), ("xbox-elite", mode))
+            await p.update_game_profile(game, "controller", "deck-uhid")
+            self.assertEqual(self.controller, "deck-uhid")
+            self.assertEqual(json.loads(p.pref.read_text())["directController"], "ds5-edge")
+            await p.set_active_game(456, "No profile")
+            self.assertEqual((self.controller, p.mode), ("ds5-edge", "native"))
+            self.controller = p.target = "xbox-elite"
+            await p._sync_game_profile()
+            self.assertEqual(self.controller, "ds5-edge")
+            await p.set_active_game(None, "")
+        p._ogui_call.assert_not_called()
+        with patch.object(self.backend.cpu_profile, "BOOST", self.settings / "missing"):
+            self.assertFalse(p._result()["cpuProfile"]["available"])
+
+    async def test_direct_boost_profile_global_restore_and_reload(self):
+        p = await self.use_direct()
+        cpu = self.backend.cpu_profile
+        boost = self.settings / "boost"
+        boot = self.settings / "boot"
+        boot.write_text("boot1")
+        boost.write_text("1")
+        self.enterContext(patch.object(cpu, "BOOST", boost))
+        self.enterContext(patch.object(cpu, "BOOT_ID", boot))
+        self.assertTrue(p._result()["cpuProfile"]["available"])
+        await p.set_cpu_boost_disabled(None, True)
+        self.assertEqual(boost.read_text(), "0")
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "native", "buttons": {}, "cpu": {"boost": True}}
+        await p.set_active_game(123, "Game")
+        self.assertEqual(boost.read_text(), "1")
+        await p.set_active_game(None, "")
+        self.assertEqual(boost.read_text(), "0")
+        boost.write_text("1")
+        await p._sync_cpu()
+        self.assertEqual(boost.read_text(), "0")
+        p.direct_boost = cpu.DirectBoost(self.settings)
+        await p.set_module("cpu", False)
+        self.assertEqual(boost.read_text(), "1")
+        self.assertFalse(p.direct_boost.journal.exists())
+        await p.set_module("cpu", True)
+        self.assertEqual(boost.read_text(), "0")
+        boot.write_text("boot2")
+        await p.set_module("cpu", False)
+        self.assertEqual(boost.read_text(), "0")
+        p._ogui_call.assert_not_called()
+
+    async def test_portal_change_leaves_session_intact(self):
+        p = await self.use_direct()
+        p.portal = False
+        p.direct.session_disabled = True
+        boot = self.settings / "boot"
+        boot.write_text("boot1")
+        self.enterContext(patch.object(self.backend.cpu_profile, "BOOT_ID", boot))
+        self.enterContext(patch.object(self.backend.targets, "portal_enabled", side_effect=[False, True, True, False, None]))
+        call = self.enterContext(patch.object(self.backend.ogui_bridge, "run_in_session", return_value=(0, "", "")))
+        for enabled in (True, False):
+            status = await p.set_ogui_enabled(enabled)
+            self.assertEqual(status["oguiEnabled"], enabled)
+            self.assertEqual(status["oguiReboot"], enabled)
+            self.assertEqual(status["ogui"]["state"], "direct")
+            self.assertEqual(call.await_args.args[-1], "enable" if enabled else "disable")
+        with self.assertRaises(RuntimeError):
+            await p.set_ogui_enabled(True)
+        self.assertEqual(call.await_count, 2)
+
+    async def test_direct_first_game_without_preference_restores_live_target(self):
+        p = await self.use_direct()
+        p.overlay_supported = True
+        p.target_name = "Steam Deck"
+        await p.set_active_game(123, "Game")
+        await p.set_game_profile_enabled(123, True)
+        self.assertEqual(p._active_profile()["controller"], "deck-uhid")
+        await p.update_game_profile(123, "controller", "ds5-edge")
+        self.assertTrue(p._overlay_available())
+        await p.set_active_game(None, "")
+        self.assertEqual(self.controller, "deck-uhid")
+        self.assertEqual(p.direct_preferred, "")
+        p._ogui_call.assert_not_called()
+
+    async def test_direct_late_global_confirmation_rechecks_layout_before_clearing_error(self):
+        p = await self.use_direct()
+        await p.set_controller("ds5-edge")
+        self.controller = p.target = "xbox-elite"
+        select = p.direct.select.side_effect
+        p.direct.select.side_effect = RuntimeError("incomplete layout")
+        await p._sync_game_profile()
+        self.assertEqual(p.profile_message, "directControllerFailed")
+        self.controller = p.target = "ds5-edge"
+        p.controller_retry_at = 0
+        await p._sync_game_profile()
+        self.assertEqual(p.profile_message, "directControllerFailed")
+        p.direct.select.side_effect = select
+        p.controller_retry_at = 0
+        await p._sync_game_profile()
+        self.assertEqual(p._result()["profileMessage"], "")
+        self.assertEqual(p.direct_preferred, "ds5-edge")
+        p._ogui_call.assert_not_called()
+
+    async def test_direct_failed_change_does_not_save_or_call_extension(self):
+        p = await self.use_direct()
+        p.direct.select.side_effect = RuntimeError("FPS")
+        result = await p.set_controller("ds5-edge")
+        self.assertEqual(result["oguiMessage"], "directControllerFailed")
+        self.assertFalse(p.direct_preferred)
+        p._ogui_call.assert_not_called()
+
+    async def test_direct_persistence_failure_rolls_back(self):
+        p = await self.use_direct()
+        p._save = Mock(side_effect=OSError("disk full"))
+        await p.set_controller("xbox-elite")
+        self.assertEqual((self.controller, p.direct_preferred), ("deck-uhid", ""))
+
+    async def test_direct_disable_restores_original(self):
+        p = await self.use_direct()
+        await p.set_controller("ds5-edge")
+        p.direct.original = ["deck-uhid", "keyboard", "mouse"]
+        await p.set_module("controller", False)
+        p.direct.restore.assert_called_once()
+
+    async def test_direct_resume_reapplies_game_and_preserves_gyro_and_buttons(self):
+        p = await self.use_direct()
+        await p.set_controller("deck-uhid")
+        for mode in ("native", "left", "right"):
+            p.profiles["123"] = {"controller": "ds5-edge", "mode": mode, "buttons": {"page": "Insert"}}
+            await p.set_active_game(123, "Game")
+            self.controller = "xbox-elite"
+            with patch.object(asyncio, "sleep", new_callable=AsyncMock):
+                await p._recover_controller()
+            self.assertEqual((self.controller, p.mode, p.buttons), ("ds5-edge", mode, {"page": "Insert"}))
+            await p.set_active_game(None, "")
+            self.assertEqual((self.controller, p.buttons), ("deck-uhid", {"desktop": "F1"}))
+        p._ogui_call.assert_not_called()
+
+    async def test_waiting_ogui_never_falls_back_to_direct_control(self):
+        p = self.plugin
+        self.extension_ready = False
+        p.direct.select = Mock()
+        await p._refresh_ogui()
+        p.profiles["123"] = {"controller": "ds5-edge", "mode": "native", "buttons": {}}
+        await p.set_active_game(123, "Game")
+        self.assertEqual(p.ogui["state"], "waiting")
+        p.direct.select.assert_not_called()
 
     async def prepare_overlay(self):
         p = self.plugin
@@ -354,6 +519,8 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("17ef/61eb present, 17ef/61ed absent", report)
         self.assertIn("plugin (1800 RPM target)", report)
         self.assertIn("Session counters", report)
+        self.assertIn('"overlay_guard"', report)
+        self.assertIn('"backend_python"', report)
         self.assertIn("signal.startup", report)
         self.assertNotIn("other-entry", report)
         self.assertNotIn(str(self.settings), report)
@@ -366,6 +533,7 @@ class GameProfileTests(unittest.IsolatedAsyncioTestCase):
                              AsyncMock(return_value=(0, b"report.txt\n", b""))) as run:
             self.assertEqual(await plugin.save_diagnostic(), "report.txt")
         plugin._collect_diagnostic.assert_called_once_with()
+        self.assertEqual(run.await_args.args[-1], "--export")
         self.assertEqual(run.await_args.kwargs["input_data"], b"New report\n")
 
     async def test_keyboard_requests_do_not_block_the_reader_or_queue(self):

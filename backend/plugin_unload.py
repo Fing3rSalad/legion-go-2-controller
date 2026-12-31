@@ -175,4 +175,13 @@ def _restore_vibration(vibration):
 
 async def _finish_relay(self):
     async with self.lock:
-        await self._stop()
+        try:
+            await self._stop()
+        finally:
+            if getattr(self, "direct_boost", None):
+                try:
+                    await asyncio.to_thread(self.direct_boost.sync, None)
+                except Exception as error:
+                    decky.logger.warning("Restauration du Boost CPU : %s", error)
+            if getattr(self, "direct", None):
+                await asyncio.to_thread(self.direct.restore)

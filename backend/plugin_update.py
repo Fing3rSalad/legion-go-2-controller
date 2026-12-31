@@ -57,7 +57,7 @@ def check(home, current, confirmed=""):
     release = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases/latest"))
     tag = release["tag_name"]
     stable = re.fullmatch(r"v?(\d+\.\d+\.\d+)", tag)
-    installed = re.fullmatch(r"v?(\d+\.\d+\.\d+)(-beta\.\d+)?", current)
+    installed = re.fullmatch(r"v?(\d+\.\d+\.\d+)(-beta\.?\d+)?", current)
     if release["draft"] or release["prerelease"] or not stable or not installed:
         raise ValueError("Invalid release")
     version = stable[1]

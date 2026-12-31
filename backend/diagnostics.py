@@ -60,6 +60,8 @@ class RecentMessages(logging.Handler):
 def redact(message, home, username):
     if home:
         message = message.replace(str(home), "<home>")
+    message = re.sub(r"(?<![0-9])7656119[0-9]{10}(?![0-9])", "<steam-user>", message)
+    message = re.sub(r"(?<=/userdata/)\d+(?=/)", "<account>", message)
     if username:
         message = re.sub(rf"(?<![\w-]){re.escape(username)}(?![\w-])", "<user>", message)
     rules = (
@@ -83,15 +85,116 @@ def read_hardware(path):
 
 
 def component_versions():
-    versions = {}
-    for package in ("inputplumber", "opengamepadui", "powerstation", "decky-loader"):
+    packages = ("inputplumber", "opengamepadui", "powerstation", "decky-loader", "steamos-manager")
+    pacman = Path("/usr/bin/pacman").is_file()
+    command = (["/usr/bin/pacman", "-Q"] if pacman else
+               ["/usr/bin/rpm", "-q", "--qf", "%{NAME} %{VERSION}-%{RELEASE}\\n"])
+    try:
+        # A partial result is expected when optional packages are absent.
+        result = subprocess.run([*command, *packages], capture_output=True, text=True, timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    return {name: version for line in result.stdout.splitlines()
+            for name, sep, version in [line.partition(" ")]
+            if sep and name in packages and version and " " not in version}
+
+
+def python_dependencies():
+    import importlib
+    checks = {}
+    for module in ("yaml", "dbus", "dbus.mainloop.glib", "gi", "Xlib.display",
+                   "gi.repository.GLib", "gi.repository.GLibUnix", "gi.repository.Soup"):
         try:
-            versions[package] = subprocess.check_output(
-                ["/usr/bin/rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", package],
-                text=True, timeout=1, stderr=subprocess.DEVNULL).strip()
-        except (OSError, subprocess.SubprocessError):
-            continue
-    return versions
+            if module == "gi.repository.Soup":
+                import gi
+                gi.require_version("Soup", "3.0")
+            importlib.import_module(module)
+            checks[module] = "ok"
+        except Exception as error:
+            checks[module] = type(error).__name__
+    return checks
+
+
+def input_interfaces():
+    # Only export method availability and interception mode, never profile contents.
+    service = "org.shadowblip.InputPlumber"
+    prefix = ["/usr/bin/busctl", "--system", "--no-pager", "--timeout=1s"]
+    def query(*args):
+        return subprocess.check_output([*prefix, *args], timeout=1, text=True, stderr=subprocess.DEVNULL)
+    try:
+        import json
+        root = "/org/shadowblip/InputPlumber"
+        xml = json.loads(query("--json=short", "call", service, root,
+                               "org.freedesktop.DBus.Introspectable", "Introspect"))["data"][0]
+        paths = [root + "/" + node for node in re.findall(r'<node\s+name="(CompositeDevice\d+)"', xml)]
+        devices = {}
+        for path in paths[:4]:
+            data = query("introspect", service, path, "org.shadowblip.Input.CompositeDevice")
+            mode = re.search(r"\.InterceptMode\s+property\s+u\s+(\d+)", data)
+            name = re.search(r'\.Name\s+property\s+s\s+"([^"]+)"', data)
+            devices[path.rsplit("/", 1)[1]] = {
+                "legion": name[1] if name and name[1] in ("Lenovo Legion Go 2", "Lenovo Legion Go") else "other",
+                "intercept": int(mode[1]) if mode else None,
+                "methods": {key: bool(re.search(r"\." + key + r"\s+method\b", data))
+                            for key in ("SetTargetDevices", "GetProfileYaml", "LoadProfileFromYaml")}}
+        return {"count": len(paths), "devices": devices}
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return {"error": type(error).__name__}
+
+
+def steam_context():
+    # Keep only presence, never the debugging URLs or other window titles.
+    import http.client
+    import json
+    client = http.client.HTTPConnection("127.0.0.1", 8080, timeout=.5)
+    try:
+        client.request("GET", "/json/list")
+        response = client.getresponse()
+        if response.status != 200:
+            return "http_error"
+        contexts = json.loads(response.read(524288))
+        return sum(1 for item in contexts if item.get("title") == "SharedJSContext"
+                   and str(item.get("webSocketDebuggerUrl")).startswith("ws://127.0.0.1:8080/"))
+    except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError) as error:
+        return type(error).__name__
+    finally:
+        client.close()
+
+
+def compatibility():
+    import platform
+    fields = ("ID", "VERSION_ID", "BUILD_ID", "VARIANT_ID")
+    release = dict(line.split("=", 1) for line in (read_hardware("/etc/os-release") or "").splitlines()
+                   if "=" in line and line.split("=", 1)[0] in fields)
+    driver = Path("/sys/bus/hid/drivers/hid-lenovo-go")
+    files = ("left_handle/imu_enabled", "right_handle/imu_enabled", "fps_switch_status",
+             "fps_mode_dpi", "touchpad/vibration_enabled")
+    paths = {"cpu_boost": "/sys/devices/system/cpu/cpufreq/boost", "fan_port": "/dev/port",
+             "battery": "/sys/class/power_supply/BAT0/charge_types",
+             "rings": "/sys/class/leds/go:rgb:joystick_rings", "x11_socket_0": "/tmp/.X11-unix/X0",
+             "steam_pipe": Path.home() / ".steam/steam.pipe",
+             "steam_remote": Path.home() / ".steam/root/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-steam-remote"}
+    return {
+        "schema": 1, "os": {k: v.strip('"') for k, v in release.items()},
+        "kernel": platform.release(), "system_python": platform.python_version(),
+        "model": read_hardware("/sys/class/dmi/id/product_name"),
+        "bios": read_hardware("/sys/class/dmi/id/bios_version"),
+        "packages": component_versions(), "imports": python_dependencies(),
+        "tools": {name: Path("/usr/bin", name).is_file()
+                  for name in ("busctl", "systemctl", "systemd-run", "curl", "xwininfo", "xdg-user-dir")},
+        "paths_present": {name: Path(path).exists() for name, path in paths.items()},
+        "hid_lenovo_go": {name: any(driver.glob("*:17EF:*/" + name)) for name in files},
+        "inputplumber": input_interfaces(), "steam_shared_contexts": steam_context(),
+    }
+
+
+def compatibility_text():
+    import json
+    try:
+        data = compatibility()
+    except Exception as error:
+        data = {"probe_error": type(error).__name__}
+    return "System compatibility (read-only, session user)\n" + json.dumps(data, indent=2, sort_keys=True) + "\n"
 
 
 def imu_state(read_switch, path, initializing=()):
@@ -133,4 +236,19 @@ def downloads_directory():
 
 
 if __name__ == "__main__":
-    print(save_report(sys.stdin.read(), downloads_directory()))
+    if sys.argv[1:] == ["--probe"]:
+        print(compatibility_text())
+        sys.exit()
+    if sys.argv[1:] != ["--export"]:
+        report = compatibility_text()
+    else:
+        report = sys.stdin.read()
+        # Run imports outside Decky. A failed native module must not lose the log.
+        try:
+            extra = subprocess.check_output(
+                [sys.executable, "-IB", __file__, "--probe"],
+                text=True, timeout=4, stderr=subprocess.DEVNULL)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            extra = "Compatibility probe failed: " + type(error).__name__
+        report = extra + "\n" + report
+    print(save_report(report, downloads_directory()))

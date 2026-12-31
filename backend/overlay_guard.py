@@ -59,10 +59,11 @@ while True:
         except BrokenPipeError:
             break
         deadline = time.monotonic() + 5
-args = [*sys.argv[5:], 'InterceptMode']
+restore_mode = sys.argv[5]
+args = [*sys.argv[6:], 'InterceptMode']
 cmd = ['/usr/bin/busctl', '--timeout=2s']
 if subprocess.check_output(cmd + ['get-property', *args]).strip() == b'u 3':
-    subprocess.run(cmd + ['set-property', *args, 'u', '1'], check=True)
+    subprocess.run(cmd + ['set-property', *args, 'u', restore_mode], check=True)
 """
 
 
@@ -84,7 +85,7 @@ def properties(bus, owner, path):
     return dbus.Interface(bus.get_object(owner, path, introspect=False), PROPS)
 
 
-def detect(bus, mode=1):
+def detect(bus, mode=None):
     owner = str(bus.get_name_owner(SERVICE))
     manager = properties(bus, owner, ROOT + "/Manager")
     order = manager.Get("org.shadowblip.InputManager", "GamepadOrder", timeout=1)
@@ -94,7 +95,10 @@ def detect(bus, mode=1):
     device = properties(bus, owner, path)
     def get(key):
         return device.Get(COMPOSITE, key, timeout=1)
-    if get("Name") != "Lenovo Legion Go 2" or get("InterceptMode") != mode:
+    if get("Name") != "Lenovo Legion Go 2":
+        return None
+    current = get("InterceptMode")
+    if current not in ((0, 1) if mode is None else (mode,)):
         return None
     pads = [p for p in get("TargetDevices") if "/gamepad" in p]
     routes = get("DbusDevices")
@@ -124,6 +128,7 @@ class Guard:
         self.deck_route = None
         self.generation = 0
         self.ws = self.backup = self.identity = self.route = None
+        self.restore_mode = None
         self.held = set()
         self.repeats = {}
         self.pending = {}
@@ -327,7 +332,7 @@ class Guard:
                 started = time.monotonic()
                 mode = self.props.Get(COMPOSITE, "InterceptMode", timeout=1)
                 if mode != 3:
-                    if (mode == 1 and self.restores_left and started < self.wake_until
+                    if (mode == self.restore_mode and self.restores_left and started < self.wake_until
                             and self.restore_wake(started)):
                         return
                     return self.stop("external mode", disarm=True)
@@ -335,17 +340,17 @@ class Guard:
                 self.retarget()
 
     def restore_wake(self, started):
-        # The device and profile can each reset Pass once during wake.
+        # The device and profile can each reset the original mode once during wake.
         # Never renew this allowance on a property change.
         self.restores_left -= 1
-        if (self.identity[3] not in TYPES or detect(self.bus) != self.identity
+        if (self.identity[3] not in TYPES or detect(self.bus, self.restore_mode) != self.identity
                 or self.ws.get_state() != Soup.WebsocketState.OPEN or self.backup.poll() is not None):
             return False
         state = self.read()
         GLib.idle_add(self.drain)
         if state != self.current or time.monotonic() >= self.wake_until:
             return False
-        if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != 1:
+        if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != self.restore_mode:
             return False
         self.props.Set(COMPOSITE, "InterceptMode", dbus.UInt32(3, variant_level=1), timeout=1)
         if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != 3:
@@ -375,6 +380,11 @@ class Guard:
             # One remaining profile reset for the initially visible menu only.
             self.wake_until = inherited[1]
             self.restores_left = 1
+        # Capture the idle mode before Steam's asynchronous navigation checks.
+        # OGUI normally uses Pass (1), standalone InputPlumber uses None (0).
+        self.restore_mode = int(properties(self.bus, *device[:2]).Get(COMPOSITE, "InterceptMode", timeout=1))
+        if self.restore_mode not in (0, 1):
+            return self.stop("busy")
         self.identity = device
         with urllib.request.urlopen("http://127.0.0.1:8080/json/list", timeout=1) as response:
             url, = [t["webSocketDebuggerUrl"] for t in json.load(response) if t["title"] == "SharedJSContext"]
@@ -485,7 +495,7 @@ class Guard:
         self.args = (index, kind, style)
         self.route = self.bus.add_signal_receiver(self.event, "InputEvent", "org.shadowblip.Input.DBusDevice",
                                                   bus_name=owner, path=route)
-        if detect(self.bus) != self.identity:
+        if detect(self.bus, self.restore_mode) != self.identity:
             return self.stop("target changed")
         if kind != TYPES[target]:
             return self.stop("glyph mismatch")
@@ -504,7 +514,7 @@ class Guard:
         GLib.source_remove(self.setup_timer)
         self.setup_timer = None
         self.arm_backup(owner, path)
-        if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != 1:
+        if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != self.restore_mode:
             return self.stop("busy", disarm=True)
         self.props.Set(COMPOSITE, "InterceptMode", dbus.UInt32(3, variant_level=1), timeout=1)
         if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) != 3:
@@ -522,7 +532,8 @@ class Guard:
             stack.callback(os.close, backend)
             fds = (worker, backend, self.display.fileno(), self.bus.get_unix_fd())
             self.backup = subprocess.Popen(
-                ["/usr/bin/python3", "-IBSu", "-c", RECOVERY, *map(str, fds), owner, path, COMPOSITE],
+                ["/usr/bin/python3", "-IBSu", "-c", RECOVERY, *map(str, fds),
+                 str(self.restore_mode), owner, path, COMPOSITE],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
                 pass_fds=fds, start_new_session=True)
         self.backup_watch = GLib.io_add_watch(self.backup.stdout.fileno(),
@@ -540,7 +551,7 @@ class Guard:
     def recheck(self):
         state = self.read()
         GLib.idle_add(self.drain)
-        if state != self.current or detect(self.bus) != self.identity:
+        if state != self.current or detect(self.bus, self.restore_mode) != self.identity:
             return self.stop("idle")
         self.snapshot(wait=False)
 
@@ -615,9 +626,9 @@ class Guard:
         if backup:
             try:
                 if not disarm and self.props.Get(COMPOSITE, "InterceptMode", timeout=1) == 3:
-                    self.props.Set(COMPOSITE, "InterceptMode", dbus.UInt32(1, variant_level=1), timeout=1)
+                    self.props.Set(COMPOSITE, "InterceptMode", dbus.UInt32(self.restore_mode, variant_level=1), timeout=1)
                     if self.props.Get(COMPOSITE, "InterceptMode", timeout=1) == 3:
-                        raise RuntimeError("Pass")
+                        raise RuntimeError("InterceptMode")
                 backup.stdin.write(b"D")
             except Exception:
                 reason = "recovery"

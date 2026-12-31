@@ -12,12 +12,14 @@ import { FpsMouseSection } from "./fps-mouse";
 import { watchActiveGame, type Button, type Controller } from "./game-profile";
 import { UpdateButton } from "./update";
 import { SettingsSection } from "./settings-section";
-type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "unavailable";
+type OguiState = "checking" | "missing" | "update" | "waiting" | "ready" | "direct" | "unavailable";
 type Status = { target: string; targetName: string; mode: Mode; state: string; message: string; buttons: Partial<Record<Button, string>>; buttonsActive: boolean; buttonMessage: string; ogui: {state: OguiState; preferred: string}; oguiMessage: string };
 type ProfileStatus = {gameId: string | null; gameName: string; gameAmbiguous: boolean; profileEnabled: boolean; profileMessage: string;
   overlayAvailable: boolean; overlayState: string;
   gameProfile?: {overlayGuard?: boolean; vibration?: VibrationOverrides} | null};
 type PluginStatus = Status & ProfileStatus & {
+  oguiEnabled: boolean | null;
+  oguiReboot: boolean;
   modules: Record<ModuleName, boolean>;
   moduleAvailable: Partial<Record<ModuleName, boolean>>;
   steamFilterState: "ready" | "pending" | "unverified" | null;
@@ -54,6 +56,7 @@ const moduleLabels = {
   filter: "moduleFilter", overlayGuard: "overlayGuard", profiles: "moduleProfiles", cpu: "moduleCpuBoost",
 } satisfies Record<string, MessageKey>;
 type ModuleName = keyof typeof moduleLabels;
+const setOguiEnabled = callable<[boolean], PluginStatus>("set_ogui_enabled");
 const setModule = callable<[ModuleName, boolean], PluginStatus>("set_module");
 const controllers: {label: string; short: string; data: Controller; icon: string}[] = [
   {label:"Xbox One Elite", short:"Xbox", data:"xbox-elite", icon:"xboxelite.png"},
@@ -76,6 +79,7 @@ const oguiHelp: Record<OguiState, MessageKey | null> = {
   update: "oguiUpdate",
   waiting: "oguiWaiting",
   ready: null,
+  direct: null,
   unavailable: "oguiUnavailable",
 };
 const modes: {label: MessageKey; data: Mode}[] = [
@@ -201,16 +205,16 @@ function Modules({initial, onStatus, closeModal}: {
       removeEventListener("panel_changed", handler);
     };
   }, [pending, status.fanHandoffPending, cpuHandoff]);
-  const change = async (name: ModuleName, enabled: boolean) => {
+  const change = async (name: ModuleName | "ogui", enabled: boolean) => {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
     setFailed(false);
     try {
-      const next = await setModule(name, enabled);
+      const next = name === "ogui" ? await setOguiEnabled(enabled) : await setModule(name, enabled);
       setStatus(next);
       onStatus(next);
-      setFailed(next.modules[name] !== enabled);
+      setFailed((name === "ogui" ? next.oguiEnabled : next.modules[name]) !== enabled);
     } catch (error) {
       setFailed(true);
       console.error("Legion Go 2 Controller:", error);
@@ -222,6 +226,11 @@ function Modules({initial, onStatus, closeModal}: {
   return <ModalRoot onCancel={closeModal}>
     <div style={{maxHeight: "68vh", overflowY: "auto"}}>
       <PanelSection title={t("modules")}>
+        {typeof status.oguiEnabled === "boolean" && <PanelSectionRow>
+          <ToggleField label={t("oguiToggle")} checked={status.oguiEnabled}
+            description={status.oguiReboot ? t("oguiPending") : <span style={{whiteSpace: "pre-line"}}>{t("oguiTooltip")}</span>}
+            disabled={pending || exporting} onChange={enabled => void change("ogui", enabled)}/>
+        </PanelSectionRow>}
         <PanelSectionRow><Field description={t("modulesHelp")} focusable={false}/></PanelSectionRow>
         {(Object.keys(moduleLabels) as ModuleName[]).map(name => {
           const supported = status.moduleAvailable[name] !== false;
@@ -238,7 +247,8 @@ function Modules({initial, onStatus, closeModal}: {
         })}
         {failed && <PanelSectionRow><Field description={t("requestFailed")} focusable={false}/></PanelSectionRow>}
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={pending || exporting} onClick={() => void exportLog()}>
+          <ButtonItem layout="below" description={t("diagnosticPrivacy")}
+            disabled={pending || exporting} onClick={() => void exportLog()}>
             {t(exporting ? "diagnosticSaving" : "diagnosticSave")}
           </ButtonItem>
         </PanelSectionRow>
@@ -525,6 +535,7 @@ function Content({syncWatchers, readCachedStatus}: {
     !status ? t("inputConnecting") :
     gyroBlocked || gyroConfirmation ? "" : statusText(status.message);
   const oguiState = status?.ogui.state ?? "checking";
+  const canSwitchController = oguiState === "ready" || oguiState === "direct";
   const gameId = status?.gameId;
   const gameAmbiguous = status?.gameAmbiguous ?? false;
   const inputsLocked = !statusConfirmed || busy || gameAmbiguous;
@@ -549,7 +560,7 @@ function Content({syncWatchers, readCachedStatus}: {
     let clear: () => void;
     if (controllerPreview) {
       clear = () => setControllerPreview(undefined);
-      if (controllerPreview === controllerMode || oguiState !== "ready") {
+      if (controllerPreview === controllerMode || !canSwitchController) {
         clear();
         return;
       }
@@ -569,7 +580,7 @@ function Content({syncWatchers, readCachedStatus}: {
       void invoke(apply).finally(clear);
     }, 350);
     return () => clearTimeout(timer);
-  },[controllerMode, controllerPreview, gameId, gyroMode, gyroPreview, inputsLocked, invoke, oguiState, profileGame, gyroBlocked]);
+  },[controllerMode, controllerPreview, gameId, gyroMode, gyroPreview, inputsLocked, invoke, canSwitchController, profileGame, gyroBlocked]);
   // A queued slider change belongs to the settings that were active when it was made.
   useEffect(() => {
     setControllerPreview(undefined);
@@ -637,11 +648,12 @@ function Content({syncWatchers, readCachedStatus}: {
       {status.profileMessage && <PanelSectionRow><Field description={statusText(status.profileMessage)} focusable={false}/></PanelSectionRow>}
     </PanelSection>}
     {enabled("controller") && <PanelSection title={t("virtualController")}>
-      {oguiState === "ready" ? <PanelSectionRow>
+      {canSwitchController ? <PanelSectionRow>
         <LabeledSliderField {...sliderSteps} layout="below" max={controllers.length - 1} notchCount={controllers.length}
           label={currentController?.label || t("defaultController")}
           description={controllerPreview ? t("controllerApplying")
-            : controllerMismatch ? `${t("activeController")} · ${activeControllerName}` : undefined}
+            : controllerMismatch ? `${t("activeController")} · ${activeControllerName}`
+            : oguiState === "direct" ? t("directController") : undefined}
           value={controllers.findIndex(option => option.data === (currentController?.data ?? fallbackController))}
           notchLabels={controllerNotches} disabled={inputsLocked}
           onChange={value => {
@@ -654,7 +666,7 @@ function Content({syncWatchers, readCachedStatus}: {
       </PanelSectionRow> : <PanelSectionRow>
         <Field label={activeControllerName} description={help ? t(help) : undefined} focusable={false}/>
       </PanelSectionRow>}
-      {oguiState === "ready" && !controllerMode && !controllerPreview &&
+      {canSwitchController && !controllerMode && !controllerPreview &&
         <PanelSectionRow><ButtonItem disabled={inputsLocked} onClick={() => invoke(
           () => profileGame ? updateGameProfile(profileGame, "controller", fallbackController) : setController(fallbackController))}>
           {t("chooseSteamDeck")}
@@ -783,6 +795,7 @@ function Content({syncWatchers, readCachedStatus}: {
         {enabled("cpu") && <PanelSectionRow>
           <ToggleField label={t("disableCpuBoost")} checked={status?.cpuProfile?.disabled ?? false}
             description={status?.cpuProfile?.error ? t("gameCpuFailed") :
+              oguiState === "direct" ? t(status?.cpuProfile?.available ? "cpuDirect" : "cpuUnavailable") :
               statusConfirmed && oguiState !== "ready" ? t("gameCpuOgui") : undefined}
             disabled={inputsLocked || !status?.cpuProfile?.available}
             onChange={disabled => invoke(() => setCpuBoostDisabled(status?.cpuProfile?.scope ?? null, disabled))}/>

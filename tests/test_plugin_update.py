@@ -45,6 +45,7 @@ class PluginUpdateTests(unittest.TestCase):
             self.assertFalse(Path(result["path"]).exists())
 
     def test_stable_only(self):
+        self.assertEqual(update.check(self.home, "1.3.2-beta1")["status"], "available")
         for version in ("1.3.2", "1.3.3-beta.1", "1.10.0"):
             self.assertEqual(update.check(self.home, version)["status"], "current")
         self.release["prerelease"] = True

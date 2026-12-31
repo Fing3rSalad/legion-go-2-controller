@@ -62,6 +62,8 @@ class EventSupervisor:
 
     def _resume(self):
         self.trace.record("resume")
+        if self.ogui["state"] == "direct":
+            self.cpu_resume_pending = True
         self.overlay.resume()
         self.resumed.set()
         self.fan_changed.set()
@@ -102,13 +104,14 @@ class EventSupervisor:
                         continue
                     async with self.ogui_lock:
                         await self._refresh_ogui()
-                    if self.ogui["state"] != "ready":
+                    if self.ogui["state"] not in ("ready", "direct"):
                         continue
                     expected = controller or self.ogui.get("preferred") or self.controller_fallback
                     if not expected and not self.ogui.get("temporary"):
                         return
                     if (self.target == expected and self.ogui.get("temporary") == controller
-                            and self.scoped_controller == controller):
+                            and self.scoped_controller == controller
+                            and self.profile_message != "directControllerFailed"):
                         if self.profile_message == "controllerSavedUnverified" and (
                                 not self.pending_restore_target or self.pending_restore_target == self.target):
                             self.profile_message = ""
@@ -202,7 +205,10 @@ class EventSupervisor:
             async with self.lock:
                 if self.closing:
                     continue
-                if self.cpu_publish_failed:
+                if getattr(self, "cpu_resume_pending", False):
+                    self.cpu_resume_pending = False
+                    await self._sync_cpu()
+                elif self.cpu_publish_failed:
                     if time.monotonic() >= self.cpu_retry_after:
                         await self._sync_cpu()
                     else:
@@ -230,7 +236,8 @@ class EventSupervisor:
                     self._notify_panel()
                     continue
                 if self.message in ("filterFailed", "waitingForGyroControllers") or self.profile_message in (
-                        "controllerSavedUnverified", "profileControllerUnavailable", "profileApplyFailed"):
+                        "controllerSavedUnverified", "profileControllerUnavailable", "profileApplyFailed",
+                        "directControllerFailed"):
                     self._retry_input()
                 else:
                     self.input_retries = 0

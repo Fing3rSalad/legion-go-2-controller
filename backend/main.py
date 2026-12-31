@@ -65,6 +65,22 @@ class Plugin(event_supervisor.EventSupervisor):
         self.dir = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.pref = self.dir / "gyro-selector.json"
+        self.direct = targets.DirectController(getattr(decky, "DECKY_USER_HOME", ""))
+        self.direct_preferred = ""
+        self.direct_boost = cpu_profile.DirectBoost(self.dir)
+        self.portal_session = self.dir / "ogui-session.json"
+        self.portal = targets.portal_enabled(self.direct.home)
+        if self.portal is not None:
+            # The portal changes the next boot. Keep routing this session as
+            # before, even when Decky reloads while a reboot is pending.
+            self.direct.session_disabled = not self.portal
+            try:
+                saved = json.loads(self.portal_session.read_text())
+                if (saved["boot"] == cpu_profile.BOOT_ID.read_text().strip()
+                        and type(saved["disabled"]) is bool):
+                    self.direct.session_disabled = saved["disabled"]
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         self.diagnostic_logger = getattr(decky.logger, "logger", decky.logger)
         if hasattr(self, "diagnostic_messages"):
             self.diagnostic_logger.removeHandler(self.diagnostic_messages)
@@ -87,6 +103,7 @@ class Plugin(event_supervisor.EventSupervisor):
         self.cpu_owner_start = cpu_profile.process_start()
         self.cpu_publish_failed = False
         self.cpu_retry_after = 0
+        self.cpu_resume_pending = False
         self.global_boost_disabled = False
         self.modules = dict.fromkeys(MODULES, True)
         self.overlay = overlay_supervisor.OverlaySupervisor(
@@ -127,6 +144,8 @@ class Plugin(event_supervisor.EventSupervisor):
             self.global_boost_disabled = s.get("disableCpuBoost") is True
             self.global_vibration = game_profiles.vibration_settings(s.get("vibration")) or {}
             self.global_dsu = s.get("dsu") is True
+            if s.get("directController") in targets.DIRECT_TARGETS:
+                self.direct_preferred = s["directController"]
             modules = s.get("modules")
             if isinstance(modules, dict):
                 self.modules.update({key: value for key, value in modules.items()
@@ -311,11 +330,14 @@ class Plugin(event_supervisor.EventSupervisor):
         with open(tmp,"w") as f:
             json.dump({"mode": self.global_mode, "buttons": self.global_buttons, "vibration": self.global_vibration,
                        "dsu": self.global_dsu, "profiles": self.profiles, "modules": self.modules,
+                       "directController": self.direct_preferred,
                        "disableCpuBoost": self.global_boost_disabled}, f)
         os.replace(tmp,self.pref)
 
     def _result(self):
-        return {"modules": self.modules.copy(), "moduleAvailable": {
+        return {"oguiEnabled": self.portal,
+                "oguiReboot": self.portal is not None and self.portal == self.direct.session_disabled,
+                "modules": self.modules.copy(), "moduleAvailable": {
                     "dsu": self.dsu_supported, "fan": self.fan.model_supported, "filter": self.steam_filter is not None,
                     "overlayGuard": self.overlay_supported, "cpu": self.has_root},
                 "overlayAvailable": self._overlay_available(),
@@ -329,7 +351,7 @@ class Plugin(event_supervisor.EventSupervisor):
                 "gameProfile": self.profiles.get(self.game_id), "profileEnabled": self.profile_active,
                 "profileMessage": self.profile_message,
                 "cpuProfile": {**self.ogui.get("cpu", {}), "disabled": self._desired_cpu_boost() is False,
-                               "scope": self._cpu_scope(), "available": self.has_root,
+                               "scope": self._cpu_scope(), "available": self.has_root and (self.ogui["state"] != "direct" or cpu_profile.BOOST.is_file()),
                                "error": self.cpu_publish_failed or (
                                    self.ogui.get("cpu", {}).get("error", False)
                                    and not self.ogui.get("cpu", {}).get("pending", False))},
@@ -421,7 +443,7 @@ class Plugin(event_supervisor.EventSupervisor):
     def _overlay_available(self):
         profile = self._overlay_scope()
         # A failed target read clears the name but can retain the previous ID.
-        return bool(profile and self.profile_active and self.target_name and self.ogui["state"] == "ready"
+        return bool(profile and self.profile_active and self.target_name and self.ogui["state"] in ("ready", "direct")
                     and self.target == profile["controller"])
 
     async def _sync_overlay(self, *, restart=False):
@@ -465,6 +487,8 @@ class Plugin(event_supervisor.EventSupervisor):
             if not self.closing and self.dsu.status_fd is not None:
                 self.dsu_reader = self.dsu.status_fd
                 asyncio.get_running_loop().add_reader(self.dsu_reader, self._dsu_changed)
+            self.trace.record("dsu", changes_only=True, requested=desired, enabled=self.dsu_enabled,
+                              running=self.dsu.running, blocked=self._dsu_blocked())
             if self.dsu_enabled and not self.dsu.running:
                 self._retry_after(5)
 
@@ -630,6 +654,7 @@ class Plugin(event_supervisor.EventSupervisor):
             selected = self._active_profile()
             current_scope = self._cpu_scope()
             if (self.closing or not self.has_root or not self.modules["cpu"] or self.game_ambiguous
+                    or (self.ogui["state"] == "direct" and not cpu_profile.BOOST.is_file())
                     or scope != current_scope or type(disabled) is not bool):
                 return self._result()
             if selected is not None:
@@ -649,6 +674,24 @@ class Plugin(event_supervisor.EventSupervisor):
 
     async def _sync_cpu(self):
         if self.closing or not self.has_root:
+            return
+        if self.ogui["state"] == "direct":
+            requested = None
+            try:
+                requested = self._desired_cpu_boost()
+                if requested is not None and not cpu_profile.BOOST.is_file() and not self.direct_boost.journal.exists():
+                    self.cpu_publish_failed = False
+                    self.trace.record("boost.direct", changes_only=True, requested=requested, result="unavailable")
+                    return
+                await asyncio.to_thread(self.direct_boost.sync, requested)
+                self.trace.record("boost.direct", changes_only=True, requested=requested, result="ok")
+                self.cpu_publish_failed = False
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
+                self.cpu_publish_failed = True
+                self.cpu_retry_after = time.monotonic() + 15
+                self._retry_after(15)
+                self.trace.record("boost.direct", requested=requested, result=type(error).__name__)
+                decky.logger.warning("Boost CPU direct : %s", error)
             return
         games = {}
         # OGUI can still report the previous game for several seconds after
@@ -685,7 +728,7 @@ class Plugin(event_supervisor.EventSupervisor):
             if enabled == (settings is not None and settings.get("enabled", True)):
                 return self._result()
             if settings is None:
-                controller = self.target if (self.modules["controller"] and self.ogui["state"] == "ready"
+                controller = self.target if (self.modules["controller"] and self.ogui["state"] in ("ready", "direct")
                                              and self.target in game_profiles.CONTROLLERS) else ""
                 settings = {"controller": controller, "mode": self.global_mode, "buttons": self.global_buttons.copy(),
                             "dsu": self.global_dsu}
@@ -700,6 +743,34 @@ class Plugin(event_supervisor.EventSupervisor):
             await self._sync_game_profile(force=True)
             self._input_changed()
         return self._result()
+
+    async def _sync_direct_target(self, controller):
+        """A game never changes the saved global choice or OGUI's preferences."""
+        expected = None
+        try:
+            if self.modules["controller"]:
+                fallback = self.controller_fallback or self.direct_preferred
+                expected = controller or fallback
+                self.trace.record("target.expected", target=expected, backend="direct")
+                before = await asyncio.to_thread(self.direct.select, expected)
+                self.controller_fallback = (fallback or before) if controller else ""
+            else:
+                await asyncio.to_thread(self.direct.restore)
+                self.controller_fallback = ""
+            self.scoped_controller = controller
+            self.ogui["temporary"] = controller
+            self.profile_message = ""
+            self.controller_retry_at = 0
+        except Exception as error:
+            self.trace.record("target.unconfirmed", backend="direct", error=type(error).__name__)
+            decky.logger.warning("InputPlumber profile: %s", error)
+            self.profile_message = "directControllerFailed"
+            self.controller_retry_at = time.monotonic() + 8
+        refreshed = await self._refresh_target()
+        if expected and not self.profile_message:
+            confirmed = refreshed and self.target == expected
+            self.trace.record("target.confirmed" if confirmed else "target.unconfirmed",
+                              backend="direct", target=self.target if refreshed else None)
 
     async def _sync_game_profile(self, force=False, recover=False, *, sync_vibration=True):
         """Switch effective inputs without writing the global settings."""
@@ -733,12 +804,23 @@ class Plugin(event_supervisor.EventSupervisor):
         inputs_changed = scope_changed or mode != self.mode or buttons != self.buttons
         controller_needed = ((controller and controller != self.scoped_controller)
                              or (not controller and (self.scoped_controller or self.ogui.get("temporary"))))
-        if controller and controller == self.scoped_controller:
+        direct = self.ogui["state"] == "direct"
+        if not direct and controller and controller == self.scoped_controller:
             if self.target == controller and self.profile_message == "controllerSavedUnverified":
                 self.profile_message = ""
             elif self.target and self.target != controller and time.monotonic() >= self.controller_retry_at:
                 # OGUI owns reloads for this scope. Don't bounce the virtual device if another setting wins.
                 self.profile_message = "controllerSavedUnverified"
+        if direct:
+            expected = controller or self.direct_preferred or self.controller_fallback
+            # InputPlumber can recreate the composite with its default Xbox target.
+            controller_needed = (controller != self.scoped_controller or
+                                 # Retry a failed layout even if the gamepad alone appeared late.
+                                 (self.modules["controller"] and expected and
+                                  (self.target != expected or self.profile_message == "directControllerFailed")) or
+                                 (not self.modules["controller"] and self.direct.original is not None))
+            if force:
+                self.controller_retry_at = 0
         switch_controller = (controller != self.controller_blocked and
                              (recover or (controller_needed and time.monotonic() >= self.controller_retry_at)))
         if not inputs_changed and not switch_controller:
@@ -748,7 +830,12 @@ class Plugin(event_supervisor.EventSupervisor):
         self.trace.record("profile", scope="game" if active else "global",
                           gyro=mode, buttons=len(buttons), controller=controller or "global")
         try:
-            if switch_controller:
+            if switch_controller and direct:
+                if self.proc is not None and buttons != self.buttons:
+                    await self._stop()
+                async with self.ogui_lock:
+                    await self._sync_direct_target(controller)
+            elif switch_controller:
                 self.controller_retry_at = time.monotonic() + 8
                 async with self.ogui_lock:
                     if not recover:
@@ -876,6 +963,8 @@ class Plugin(event_supervisor.EventSupervisor):
             return self._result()
 
     async def get_status(self, refresh_ogui=False):
+        if refresh_ogui is True:
+            self.portal = targets.portal_enabled(self.direct.home)
         offset = joystick_rgb.suspend_offset()
         resumed = (offset is not None and self.ogui_suspend_offset is not None
                    and offset - self.ogui_suspend_offset >= joystick_rgb.SUSPEND_THRESHOLD_SECONDS)
@@ -950,15 +1039,24 @@ class Plugin(event_supervisor.EventSupervisor):
                          for name in ("product_name", "product_version", "bios_version")},
             "controller_firmware": {side: diagnostics.read_hardware(Path(switches[side]).with_name("firmware_version"))
                                     for side in switches},
-            "packages": diagnostics.component_versions(),
+            "backend_python": platform.python_version(),
+            "backend_root": self.has_root,
+            "overlay_guard": {"requested": bool(profile and profile.get("overlayGuard")),
+                              "available": self._overlay_available(), "state": self.overlay.state,
+                              "target": self.overlay.live_target},
+            "controller": {"mode": self.ogui["state"], "selected": self.ogui.get("preferred"),
+                           "profile": profile.get("controller") if profile else None,
+                           "effective": controller, "error": self.ogui_message},
+
             "modules": self.modules.copy(),
             "profiles": {"current_app_id": self.game_id, "active": self.profile_active,
                          "multiple_games": self.game_ambiguous, "status": self.profile_message,
                          "saved_count": len(self.profiles)},
-            "cpu_profile": {**self.ogui.get("cpu", {}), "relay_failed": self.cpu_publish_failed,
+            "cpu_profile": {"direct_boost": read_optional(self.direct_boost.read) if self.ogui["state"] == "direct" else None,
+                            **self.ogui.get("cpu", {}), "relay_failed": self.cpu_publish_failed,
                             "requested_boost": self._desired_cpu_boost(),
                             "global_boost_disabled": self.global_boost_disabled,
-                            "live": read_optional(cpu_profile.read_cpu)},
+                            "live": read_optional(cpu_profile.read_cpu) if self.ogui["state"] != "direct" else None},
             "ogui": {key: self.ogui.get(key) for key in ("state", "preferred", "temporary", "version")},
             "gyro": {"active_mode": self.mode, "global_mode": self.global_mode, "status": self.status,
                      "message": self.message, "needs_restore": (self.dir / handle_gyro.RECOVERY_NAME).exists()},
@@ -998,7 +1096,7 @@ class Plugin(event_supervisor.EventSupervisor):
         report = await self.rgb.run_io(self._collect_diagnostic)
         code, output, _ = await ogui_bridge.run_in_session(
             getattr(decky, "DECKY_USER", ""), decky.DECKY_USER_HOME,
-            "/usr/bin/python3", "-I", str(Path(diagnostics.__file__)), input_data=report.encode("utf-8"),
+            "/usr/bin/python3", "-I", str(Path(diagnostics.__file__)), "--export", input_data=report.encode("utf-8"),
         )
         if code:
             raise RuntimeError("Could not save diagnostic report")
@@ -1052,10 +1150,37 @@ class Plugin(event_supervisor.EventSupervisor):
                                       decky.DECKY_USER_HOME, action, *args)
 
     async def _upgrade_ogui(self):
+        if await self._detect_direct():
+            return
         try:
             self._cache_ogui(await self._ogui_call("upgrade"))
         except Exception as error:
             decky.logger.warning("Mise à jour de l’extension OGUI : %s", error)
+
+    async def set_ogui_enabled(self, enabled):
+        async with self.lock:
+            home = self.direct.home
+            if (self.closing or not self.has_root or type(enabled) is not bool
+                    or self.portal is None or targets.portal_enabled(home) is None):
+                raise RuntimeError("Bazzite portal unavailable")
+            self.portal_session.write_text(json.dumps({
+                "boot": cpu_profile.BOOT_ID.read_text().strip(), "disabled": self.direct.session_disabled}))
+            try:
+                code, _, error = await ogui_bridge.run_in_session(
+                    getattr(decky, "DECKY_USER", ""), home, "/usr/bin/ujust",
+                    "configure-opengamepadui", "enable" if enabled else "disable")
+                if code:
+                    raise RuntimeError(f"Bazzite portal: {error!r}")
+            finally:
+                self.portal = targets.portal_enabled(home)
+            return self._result()
+
+    async def _detect_direct(self):
+        if not await asyncio.to_thread(targets.direct_enabled, self.direct.home, self.direct.session_disabled):
+            return False
+        self._cache_ogui({"state": "direct", "preferred": self.direct_preferred,
+                          "temporary": self.scoped_controller})
+        return True
 
     def _check_ogui_after_session_change(self):
         self.ogui_load_until = time.monotonic() + 15
@@ -1078,6 +1203,8 @@ class Plugin(event_supervisor.EventSupervisor):
             self.ogui_check_after = float("inf")
 
     async def _refresh_ogui(self):
+        if await self._detect_direct():
+            return
         try:
             status = await self._ogui_call("status")
         except Exception as error:
@@ -1115,9 +1242,33 @@ class Plugin(event_supervisor.EventSupervisor):
 
     async def set_controller(self, target):
         async with self.lock, self.ogui_lock:
-            if not self.modules["controller"] or self.profile_active or self.game_ambiguous:
+            if self.closing or not self.modules["controller"] or self.profile_active or self.game_ambiguous:
                 return self._result()
             self.ogui_message = ""
+            if self.ogui["state"] == "direct":
+                if target not in targets.DIRECT_TARGETS:
+                    return self._result()
+                try:
+                    before = await asyncio.to_thread(self.direct.select, target)
+                    previous, self.direct_preferred = self.direct_preferred, target
+                    try:
+                        self._save()
+                    except OSError:
+                        self.direct_preferred = previous
+                        await asyncio.to_thread(self.direct.select, before)
+                        raise
+                    self.ogui["preferred"] = target
+                    self.controller_fallback = ""
+                    self.scoped_controller = ""
+                    self.ogui["temporary"] = ""
+                    self.controller_retry_at = 0
+                    self.profile_message = ""
+                except Exception as error:
+                    decky.logger.warning("InputPlumber controller selection: %s", error)
+                    self.ogui_message = "directControllerFailed"
+                await self._refresh_target()
+                self._input_changed()
+                return self._result()
             try:
                 if not isinstance(target, str) or target not in ogui_bridge.TARGETS:
                     return self._result()

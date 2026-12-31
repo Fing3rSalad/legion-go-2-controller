@@ -20,8 +20,8 @@ Le plugin suit la langue d’affichage de Steam. Il est disponible en français,
 
 | Fonction | Ce qu’elle permet |
 | :--- | :--- |
-| **[Manette virtuelle](#commandes)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck via l’extension OpenGamepadUI facultative. |
-| **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu via l’extension OpenGamepadUI. |
+| **[Manette virtuelle](#commandes)** | Basculer entre Xbox One Elite, DualSense Edge et Steam Deck avec ou sans la surcouche OpenGamepadUI. |
+| **[Boost CPU](#boost-cpu)** | Désactiver le Boost CPU globalement ou le régler par jeu avec ou sans OGUI. |
 | **[Protection de la batterie](#protection-de-la-batterie)** | Limiter la charge à 80 % grâce au mode de conservation Lenovo de la Legion Go 2. |
 | **[Réglages et test du gyroscope](#commandes)** | Choisir Gauche, Droite ou Les deux. Tester les mouvements dans un aperçu 3D avec Steam Deck ou DualSense Edge. |
 | **[Serveur Gyro DSU](#serveur-gyro-dsu)** | Transmettre les données de mouvement de la Legion Go 2 aux applications locales compatibles DSU/Cemuhook. |
@@ -53,15 +53,15 @@ Ces réglages ont été testés dans **Roboquest** sur Legion Go 2. Decky sélec
 - **Lenovo Legion Go 2** sous **Bazzite**.
 - **Prise en charge expérimentale** de la **Lenovo Legion Go 1** sous **Bazzite** avec des **manettes de Legion Go 2**. Le contrôle du ventilateur et la protection de la batterie sont disponibles sur la Legion Go 2.
 - **Decky Loader** et la configuration **InputPlumber** de Bazzite.
-- **OpenGamepadUI (OGUI)** pour changer de manette virtuelle. Installe l’extension OGUI facultative du plugin pour effectuer ce changement depuis Decky.
+- Si **OpenGamepadUI (OGUI)** est actif, installe son extension pour changer de manette et régler le Boost CPU. Sans OGUI, Decky utilise directement InputPlumber et Linux.
 
-Le plugin est conçu pour Bazzite avec OpenGamepadUI. SteamOS, CachyOS et les autres distributions ne sont pas pris en charge. Certaines fonctions peuvent y être indisponibles.
+Le plugin est conçu pour Bazzite. SteamOS, CachyOS et les autres distributions ne sont pas pris en charge. Certaines fonctions peuvent y être indisponibles.
 
 ## Installation
 
 1. Télécharge le fichier `LegionGo2Controller-*.zip` depuis la [page des versions sur GitHub](https://github.com/Fing3rSalad/legion-go-2-controller/releases).
 2. En mode Jeu de Steam, ouvre Decky. Active le **mode développeur**, puis choisis **Install Plugin from ZIP** dans le menu **Développeur**. Sélectionne le fichier ZIP téléchargé.
-3. Pour changer de manette virtuelle dans Decky, sélectionne **Installer l’extension OGUI**, puis **Relancer Steam**. Ferme les jeux en cours avant de confirmer.
+3. Si la surcouche OGUI est active, sélectionne **Installer l’extension OGUI**, puis **Relancer Steam** pour changer de manette dans Decky. Ferme les jeux en cours avant de confirmer. Si tu as désactivé la surcouche dans le portail Bazzite, redémarre la console pour passer automatiquement au **Contrôle direct via InputPlumber**.
 
 Si tu as installé une ancienne version de test appelée **Legion Go 2 Gyro Selector**, désinstalle-la d’abord. La version actuelle reprend tes réglages existants.
 
@@ -79,6 +79,8 @@ Par défaut, ouvre **Legion Go 2 Controller** dans l’onglet **Decky** du menu 
 
 ## Commandes
 
+Sur Bazzite, le premier interrupteur dans **Réglages système → Sélection des modules** commande la surcouche OGUI en mode Jeu, comme dans le portail Bazzite. Redémarre la console pour appliquer le changement ou bascule à nouveau avant de redémarrer pour annuler. Les menus Steam et Decky restent accessibles. Cet interrupteur est masqué sur SteamOS.
+
 La page principale donne accès à la manette virtuelle, au gyroscope, au DSU et aux affectations des boutons supplémentaires. Déplie **Réglages des contrôleurs** pour accéder aux vibrations, au mode souris (FPS) et au RGB des joysticks. Déplie **Réglages système** pour accéder au Boost CPU, à la protection de la batterie, au ventilateur et à la sélection des modules.
 
 Dans **Réglages système → Sélection des modules**, tu peux masquer et désactiver chaque module séparément. Le plugin conserve tes réglages pour la prochaine activation. Désactiver **Profils par jeu** rétablit immédiatement les réglages globaux des modules actifs. Désactiver **Contrôle du ventilateur** rend la main au micrologiciel. Si le bouton **Relancer Steam** apparaît après avoir activé ou désactivé **Correction des commandes doublées**, utilise-le pour appliquer le changement.
@@ -88,7 +90,7 @@ Dans **Réglages système → Sélection des modules**, tu peux masquer et désa
   <a href="docs/screenshots/modules.png?raw=true"><img src="docs/screenshots/modules.png" alt="Sélection des modules et interrupteurs individuels" width="57%"></a>
 </p>
 
-- **Manette virtuelle** permet de choisir entre Xbox One Elite, DualSense Edge et Steam Deck. L’extension facultative OpenGamepadUI enregistre le choix global. Les profils par jeu d’OGUI peuvent remplacer ce choix. La manette Xbox One Elite ne dispose pas de gyroscope.
+- **Manette virtuelle** permet de choisir entre Xbox One Elite, DualSense Edge et Steam Deck. La Xbox One Elite ne dispose pas de gyroscope natif. Avec OGUI, l’extension enregistre le choix global et les profils par jeu d’OGUI peuvent le remplacer. Sans la surcouche, Decky enregistre un choix global distinct et le rétablit à la sortie d’un profil de jeu. Désactive le mode FPS avant de changer de manette.
 - **Gyroscope** propose **Gauche**, **Droite** et **Les deux**. L’option **Les deux** rétablit les réglages d’origine du pilote Lenovo. InputPlumber transmet les mouvements à la manette virtuelle. Le plugin réapplique automatiquement le choix global au démarrage.
 - **Test gyroscope** apparaît sous la commande DSU dans **Gyroscope** avec Steam Deck et DualSense Edge. L’aperçu 3D et les barres de mouvement affichent les mesures des capteurs physiques sélectionnés.
 - Dans **Boutons supplémentaires**, sur la page principale, utilise le curseur à quatre crans pour sélectionner Desktop ou Page sur la manette gauche, ou M1 ou M2 sur la droite. Le menu **Action** affiche l’affectation actuelle du bouton sélectionné. Tu peux choisir F1 à F12, Inser, Fin, Échap, Tab, Entrée, un clic gauche, droit ou central de la souris, ou **Clavier Steam** pour l’ouvrir en jeu. Sélectionne **Par défaut** pour rétablir l’action d’origine. Par défaut, Page ouvre OpenGamepadUI. **Guide + B** permet aussi de l’ouvrir.
@@ -111,6 +113,10 @@ En haut du panneau, **Batterie des contrôleurs** affiche un dessin et le niveau
 Le plugin conserve les 80 dernières transitions de la session en mémoire. Pour comprendre un retour au profil global, repère la sortie du jeu (`steam`), la cible attendue (`target.expected`) et sa confirmation par InputPlumber. Une confirmation tardive apparaît sous `target.confirmed_late`. Les temps sont exprimés en millisecondes depuis le chargement du plugin, hors veille. Les compteurs distinguent les signaux reçus des réveils du superviseur, qui peut traiter plusieurs signaux ensemble. Exporte le rapport avant de recharger Decky.
 
 Dans **Réglages système → Sélection des modules**, le bouton **Placer un fichier de log dans Téléchargements** crée un rapport texte à joindre à un ticket GitHub. Il indique les versions du système et des pilotes, la manette virtuelle active, l’état des capteurs gyro, du serveur DSU et du filtre Steam, qui contrôle le ventilateur, ainsi que les messages récents du plugin.
+
+Le début du rapport indique les composants disponibles au moment de l’export (Python système, bibliothèques, interfaces Lenovo, méthodes InputPlumber et contexte Steam). La présence d’un fichier ne garantit pas les droits d’écriture. Le rapport complet peut contenir des identifiants de jeux et des messages d’erreur. Relis-le avant de le transmettre en privé. Aucun envoi automatique.
+
+Pour vérifier une Legion Go 2 sous SteamOS sans installer le plugin, extrais uniquement `diagnostics.py` du ZIP. En mode Bureau, ouvre un terminal dans son dossier et lance `python3 -IB diagnostics.py` sans sudo. Le fichier créé dans Téléchargements contient uniquement le bilan de compatibilité. Certaines interfaces du mode Jeu peuvent être absentes en mode Bureau.
 
 ## Serveur Gyro DSU
 
@@ -152,7 +158,7 @@ Active cette option si le jeu réagit à la navigation dans le menu Steam ou le 
 
 Depuis Steam, lance un jeu Steam ou un raccourci non-Steam et active **Utiliser un profil de jeu**. La première activation reprend les réglages actuels. Les changements de manette virtuelle, de gyro, d’activation du DSU et de boutons supplémentaires sont immédiatement enregistrés pour ce jeu. Désactiver l’interrupteur ou fermer le jeu rétablit les réglages globaux. Un profil désactivé conserve ses réglages pour la prochaine activation. Les réglages RGB, de ventilation et de protection de la batterie restent globaux.
 
-Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Le choix de la manette virtuelle passe par l’extension OpenGamepadUI.
+Lorsque plusieurs jeux sont ouverts, le plugin applique les réglages globaux et suspend l’édition jusqu’à ce qu’il ne reste qu’un seul jeu. Les profils de manette fonctionnent avec ou sans OGUI.
 
 La section **Vibrations** présente les mêmes commandes pour les réglages globaux et pour les profils par jeu. Quand un profil est actif, chaque changement est enregistré immédiatement pour ce jeu. Le profil suit les réglages globaux tant que tu ne les personnalises pas pour ce jeu. Les réglages globaux de vibration modifiés dans Decky sont réappliqués au démarrage.
 
@@ -162,7 +168,9 @@ La section **Vibrations** présente les mêmes commandes pour les réglages glob
 
 L’interrupteur **Désactiver le Boost CPU** se trouve dans **Réglages système** et est désactivé par défaut. Il enregistre le réglage global en dehors d’un profil de jeu, ou le choix du jeu lorsque son profil est actif. Le réglage global reprend à la fermeture du jeu et est réappliqué au démarrage.
 
-Le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
+Avec OGUI actif, le Boost CPU nécessite l’extension OpenGamepadUI **0.1.12**. Après son installation ou sa mise à jour, sélectionne **Relancer Steam** lorsque le bouton apparaît. L’extension applique les changements de Boost sans réappliquer le TDP, le SMT ou le nombre de cœurs actifs.
+
+Sans OGUI, Decky utilise le réglage de Boost de Linux (CPUFreq) lorsqu’il est disponible. Il vérifie chaque changement et contrôle à nouveau le Boost en sortie de veille. Il rétablit l’état précédent quand la dernière consigne prend fin ou quand tu désactives le module.
 
 Si un autre outil gère le Boost, désactive **Gestion du Boost CPU** dans **Réglages système → Sélection des modules** pour retirer les consignes globales et par jeu. Decky conserve tes préférences pour la réactivation et l’extension reste disponible pour la sélection de la manette virtuelle.
 
